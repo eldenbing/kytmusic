@@ -1,0 +1,1518 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import QtQuick.Shapes
+import org.kde.kirigami as Kirigami
+import org.kde.kytmusic 1.0
+import "components"
+
+Item {
+    id: root
+
+    property int activeTab: 0
+    property bool sidePanelOpen: true
+    property bool lyricsSearchOpen: false
+    readonly property bool dialogOpen: saveQueueDialog.opened
+
+    function openLyricsSearch() {
+        if (playbackController.hasTrack) {
+            lyricsTitleField.text = playbackController.currentTrack.title || ""
+            lyricsArtistField.text = playbackController.currentTrack.artistDisplay || ""
+        } else {
+            lyricsTitleField.text = ""
+            lyricsArtistField.text = ""
+        }
+        lyricsSearchOpen = true
+        lyricsTitleField.forceActiveFocus()
+    }
+
+    onActiveTabChanged: {
+        if (root.visible && root.sidePanelOpen && root.activeTab === 2) {
+            playbackController.ensureCreditsLoaded()
+        }
+    }
+
+    onSidePanelOpenChanged: {
+        if (root.visible && root.sidePanelOpen && root.activeTab === 2) {
+            playbackController.ensureCreditsLoaded()
+        }
+    }
+
+    onVisibleChanged: {
+        if (root.visible && root.sidePanelOpen && root.activeTab === 2) {
+            playbackController.ensureCreditsLoaded()
+        }
+    }
+
+    Connections {
+        target: playbackController
+        function onCurrentTrackChanged() {
+            root.lyricsSearchOpen = false
+            if (root.visible && root.sidePanelOpen && root.activeTab === 2) {
+                playbackController.ensureCreditsLoaded()
+            }
+        }
+    }
+    readonly property string lyricsStyle: (ytmSettings.lyricsStyle === "karaoke"
+                                           || ytmSettings.lyricsStyle === "editorial")
+                                          ? ytmSettings.lyricsStyle
+                                          : "spotlight"
+
+    function formatLyricTime(ms) {
+        if (ms <= 0) {
+            return ""
+        }
+        const totalSec = Math.floor(ms / 1000)
+        const m = Math.floor(totalSec / 60)
+        const s = totalSec % 60
+        return m + ":" + (s < 10 ? "0" + s : "" + s)
+    }
+
+    function lyricsStyleLabel(styleId) {
+        if (styleId === "karaoke") {
+            return i18n("Center Stage")
+        }
+        if (styleId === "editorial") {
+            return i18n("Liner Notes")
+        }
+        return i18n("Spotlight")
+    }
+
+    function cycleLyricsStyle() {
+        if (lyricsStyle === "spotlight") {
+            ytmSettings.lyricsStyle = "karaoke"
+        } else if (lyricsStyle === "karaoke") {
+            ytmSettings.lyricsStyle = "editorial"
+        } else {
+            ytmSettings.lyricsStyle = "spotlight"
+        }
+        ytmSettings.save()
+    }
+
+    signal closeRequested()
+    signal openBrowse(string browseId, string params)
+    signal switchVersionRequested(var track)
+
+    readonly property color ambientTint: playbackController.hasTrack
+                                         ? Theme.ambientColor
+                                         : Theme.bgSurface
+
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.bgCanvas
+    }
+
+    // Rich multi-stop radial ambient backdrop
+    Shape {
+        id: ambientBackdrop
+        anchors.fill: parent
+        visible: playbackController.hasTrack
+        opacity: Theme.ambientStrength
+
+        ShapePath {
+            strokeWidth: 0
+            strokeColor: "transparent"
+            fillGradient: RadialGradient {
+                centerX: ambientBackdrop.width * 0.28
+                centerY: ambientBackdrop.height * 0.44
+                focalX: centerX
+                focalY: centerY
+                centerRadius: Math.max(ambientBackdrop.width, ambientBackdrop.height) * 0.62
+                GradientStop { position: 0.0; color: Theme.withAlpha(root.ambientTint, Theme.isDark ? 0.42 : 0.24) }
+                GradientStop { position: 0.52; color: Theme.withAlpha(root.ambientTint, Theme.isDark ? 0.16 : 0.08) }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+            PathMove { x: 0; y: 0 }
+            PathLine { x: ambientBackdrop.width; y: 0 }
+            PathLine { x: ambientBackdrop.width; y: ambientBackdrop.height }
+            PathLine { x: 0; y: ambientBackdrop.height }
+            PathLine { x: 0; y: 0 }
+        }
+
+        ShapePath {
+            strokeWidth: 0
+            strokeColor: "transparent"
+            fillGradient: RadialGradient {
+                centerX: ambientBackdrop.width * 0.80
+                centerY: ambientBackdrop.height * 0.72
+                focalX: centerX
+                focalY: centerY
+                centerRadius: Math.max(ambientBackdrop.width, ambientBackdrop.height) * 0.55
+                GradientStop { position: 0.0; color: Theme.withAlpha(Theme.accent, Theme.isDark ? 0.22 : 0.12) }
+                GradientStop { position: 0.58; color: Theme.withAlpha(Theme.accent, Theme.isDark ? 0.06 : 0.03) }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+            PathMove { x: 0; y: 0 }
+            PathLine { x: ambientBackdrop.width; y: 0 }
+            PathLine { x: ambientBackdrop.width; y: ambientBackdrop.height }
+            PathLine { x: 0; y: ambientBackdrop.height }
+            PathLine { x: 0; y: 0 }
+        }
+    }
+
+    // Absorb stray clicks/wheel/hover events on empty sheet space so they never fall through
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: function(wheel) { wheel.accepted = true }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Theme.px(24)
+        spacing: Theme.px(20)
+
+        // Top bar
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.px(12)
+
+            Rectangle {
+                implicitWidth: backRow.implicitWidth + Theme.px(24)
+                implicitHeight: Theme.px(34)
+                radius: Theme.radiusPill
+                color: backMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                RowLayout {
+                    id: backRow
+                    anchors.centerIn: parent
+                    spacing: Theme.px(6)
+                    Kirigami.Icon {
+                        source: "arrow-down"
+                        Layout.preferredWidth: Theme.iconSm
+                        Layout.preferredHeight: Theme.iconSm
+                        color: Theme.textPrimary
+                    }
+                    Controls.Label {
+                        text: i18n("Back")
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontSm
+                        font.weight: Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    id: backMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.closeRequested()
+                }
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: playbackController.hasTrack
+                      ? (playbackController.currentTrack.title + " — " + playbackController.currentTrack.artistDisplay)
+                      : i18n("Now Playing")
+                color: Theme.textPrimary
+                font.pixelSize: Theme.fontSubhead
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+            }
+
+            // Stream stats pill
+            Rectangle {
+                visible: playbackController.hasTrack && mpvController.audioCodec.length > 0
+                radius: Theme.radiusPill
+                color: Theme.glassSurface
+                implicitWidth: statsLabel.implicitWidth + Theme.px(20)
+                implicitHeight: Theme.px(28)
+
+                Controls.Label {
+                    id: statsLabel
+                    anchors.centerIn: parent
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontXs
+                    font.weight: Font.Medium
+                    text: {
+                        let s = mpvController.audioCodec.toUpperCase()
+                        if (mpvController.audioBitrateKbps > 0) s += " • " + mpvController.audioBitrateKbps + " kbps"
+                        return s
+                    }
+                }
+            }
+
+            // Switch Version pill
+            Rectangle {
+                visible: playbackController.hasTrack
+                implicitWidth: switchVerRow.implicitWidth + Theme.px(22)
+                implicitHeight: Theme.px(32)
+                radius: Theme.radiusPill
+                color: switchVerMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                RowLayout {
+                    id: switchVerRow
+                    anchors.centerIn: parent
+                    spacing: Theme.px(6)
+                    Kirigami.Icon {
+                        source: "view-refresh"
+                        Layout.preferredWidth: Theme.iconSm
+                        Layout.preferredHeight: Theme.iconSm
+                        color: Theme.textSecondary
+                    }
+                    Controls.Label {
+                        text: i18n("Switch Version")
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontSm
+                        font.weight: Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    id: switchVerMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.switchVersionRequested(playbackController.currentTrack)
+                }
+
+                Controls.ToolTip.text: i18n("Pick an alternate Audio/Explicit/Video version of this track")
+                Controls.ToolTip.visible: switchVerMouse.containsMouse
+                Controls.ToolTip.delay: 300
+            }
+
+            // Sleep timer pill
+            Rectangle {
+                implicitWidth: sleepRow.implicitWidth + Theme.px(22)
+                implicitHeight: Theme.px(32)
+                radius: Theme.radiusPill
+                color: queueManager.sleepTimerRemainingSeconds > 0
+                       ? Theme.accentSubtle
+                       : (sleepMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface)
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                RowLayout {
+                    id: sleepRow
+                    anchors.centerIn: parent
+                    spacing: Theme.px(6)
+                    Kirigami.Icon {
+                        source: "chronometer"
+                        Layout.preferredWidth: Theme.iconSm
+                        Layout.preferredHeight: Theme.iconSm
+                        color: queueManager.sleepTimerRemainingSeconds > 0 ? Theme.accent : Theme.textSecondary
+                    }
+                    Controls.Label {
+                        text: queueManager.sleepTimerRemainingSeconds > 0
+                              ? Math.ceil(queueManager.sleepTimerRemainingSeconds / 60) + "m"
+                              : i18n("Sleep Timer")
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontSm
+                        font.weight: Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    id: sleepMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: sleepMenu.popup()
+                }
+
+                Controls.Menu {
+                    id: sleepMenu
+                    Controls.MenuItem { text: i18n("15 minutes"); onTriggered: queueManager.setSleepTimerMinutes(15) }
+                    Controls.MenuItem { text: i18n("30 minutes"); onTriggered: queueManager.setSleepTimerMinutes(30) }
+                    Controls.MenuItem { text: i18n("60 minutes"); onTriggered: queueManager.setSleepTimerMinutes(60) }
+                    Controls.MenuSeparator { visible: queueManager.sleepTimerRemainingSeconds > 0 }
+                    Controls.MenuItem {
+                        visible: queueManager.sleepTimerRemainingSeconds > 0
+                        text: i18n("Cancel Sleep Timer")
+                        onTriggered: queueManager.cancelSleepTimer()
+                    }
+                }
+            }
+
+            // Top-right Close Now Playing button
+            Item {
+                implicitWidth: Theme.px(34)
+                implicitHeight: Theme.px(34)
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radiusPill
+                    color: topCloseMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface
+                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                }
+
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    width: Theme.iconMd
+                    height: Theme.iconMd
+                    source: "window-close"
+                    color: topCloseMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                }
+
+                MouseArea {
+                    id: topCloseMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.closeRequested()
+                }
+
+                Controls.ToolTip.text: i18n("Close Now Playing (Esc)")
+                Controls.ToolTip.visible: topCloseMouse.containsMouse
+                Controls.ToolTip.delay: 300
+            }
+        }
+
+        // Main Split Content (Audio Artwork + Queue/Lyrics/Related Panel)
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: Theme.px(28)
+
+            // Left: Large Album Art + Title/Artist
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - Theme.px(24), root.sidePanelOpen ? Theme.px(440) : Theme.px(520))
+                    spacing: Theme.px(16)
+
+                    Item {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: Math.min(parent.width, Math.max(Theme.px(220), root.height - Theme.px(230)), Theme.px(420))
+                        Layout.preferredHeight: Layout.preferredWidth
+
+                        // Soft ambient glow behind artwork
+                        Rectangle {
+                            anchors.fill: artCard
+                            anchors.margins: -Theme.px(18)
+                            radius: Theme.radiusArtworkLg + Theme.px(14)
+                            color: Theme.withAlpha(root.ambientTint, (Theme.isDark ? 0.24 : 0.14) * Theme.ambientStrength)
+                            visible: playbackController.hasTrack
+                        }
+
+                        Kirigami.ShadowedRectangle {
+                            id: artCard
+                            anchors.fill: parent
+                            radius: Theme.radiusArtworkLg
+                            color: Theme.bgSurface
+                            shadow.size: Theme.px(48)
+                            shadow.yOffset: Theme.px(16)
+                            shadow.color: Theme.isDark ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(0, 0, 0, 0.22)
+
+                            RoundedImage {
+                                anchors.fill: parent
+                                radius: Theme.radiusArtworkLg
+                                source: playbackController.hasTrack
+                                        ? appController.highResArtworkUrlFor(playbackController.currentTrack.thumbnailUrl || "")
+                                        : ""
+                                fallbackIcon: "media-optical"
+                                fallbackIconSize: Theme.px(64)
+                            }
+                        }
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: playbackController.hasTrack
+                              ? (playbackController.currentTrack.title || "")
+                              : i18n("Nothing playing")
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontHeading
+                        font.weight: Font.Bold
+                        elide: Text.ElideRight
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: playbackController.hasTrack
+                              ? (playbackController.currentTrack.artistDisplay || "")
+                              : ""
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.fontSubhead
+                        elide: Text.ElideRight
+                    }
+
+                    // Reopen pill row when side panel is hidden
+                    Row {
+                        visible: !root.sidePanelOpen
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: Theme.px(4)
+                        spacing: Theme.px(8)
+
+                        Repeater {
+                            model: [
+                                i18n("Up Next (%1)", appController.queueModel.count),
+                                i18n("Lyrics"),
+                                i18n("Credits"),
+                                i18n("Related")
+                            ]
+
+                            delegate: Item {
+                                id: reopenTab
+                                required property int index
+                                required property string modelData
+                                implicitWidth: reopenLbl.implicitWidth + Theme.px(24)
+                                implicitHeight: Theme.px(32)
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Theme.radiusPill
+                                    color: reopenMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface
+                                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                }
+
+                                Controls.Label {
+                                    id: reopenLbl
+                                    anchors.centerIn: parent
+                                    text: reopenTab.modelData
+                                    color: Theme.textPrimary
+                                    font.pixelSize: Theme.fontSm
+                                    font.weight: Font.Medium
+                                }
+
+                                MouseArea {
+                                    id: reopenMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.activeTab = reopenTab.index
+                                        root.sidePanelOpen = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right: Surface Container with Queue / Lyrics / Related Tabs
+            Rectangle {
+                visible: root.sidePanelOpen
+                Layout.preferredWidth: Math.min(Theme.px(540), Math.max(Theme.px(320), root.width * 0.45))
+                Layout.minimumWidth: Theme.px(300)
+                Layout.fillHeight: true
+                radius: 16
+                color: Theme.glassPanel
+                border.width: Theme.isOled ? 1 : 0
+                border.color: Theme.hairline
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: Theme.px(16)
+                    spacing: Theme.px(14)
+
+                    // Segmented Pill Tabs + Panel Close Button
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.px(8)
+
+                        Rectangle {
+                            implicitWidth: segTabsRow.implicitWidth + 6
+                            implicitHeight: Theme.px(34)
+                            radius: Theme.radiusPill
+                            color: Theme.glassSurface
+
+                            RowLayout {
+                                id: segTabsRow
+                                anchors.centerIn: parent
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        i18n("Up Next (%1)", appController.queueModel.count),
+                                        i18n("Lyrics"),
+                                        i18n("Credits"),
+                                        i18n("Related")
+                                    ]
+
+                                    delegate: Item {
+                                        id: npTab
+                                        required property int index
+                                        required property string modelData
+                                        readonly property bool active: root.activeTab === index
+
+                                        implicitWidth: npTabLbl.implicitWidth + Theme.px(18)
+                                        implicitHeight: Theme.px(28)
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: Theme.radiusPill
+                                            color: npTab.active
+                                                   ? Theme.accentSubtle
+                                                   : (npTabMouse.containsMouse ? Theme.hoverOverlay : "transparent")
+                                            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                        }
+
+                                        Controls.Label {
+                                            id: npTabLbl
+                                            anchors.centerIn: parent
+                                            text: npTab.modelData
+                                            color: npTab.active ? Theme.textPrimary : Theme.textSecondary
+                                            font.pixelSize: Theme.fontSm
+                                            font.weight: npTab.active ? Font.DemiBold : Font.Medium
+                                        }
+
+                                        MouseArea {
+                                            id: npTabMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.activeTab = npTab.index
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Item {
+                            implicitWidth: Theme.px(28)
+                            implicitHeight: Theme.px(28)
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radiusPill
+                                color: panelCloseMouse.containsMouse ? Theme.glassElevated : "transparent"
+                                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                            }
+
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: Theme.iconSm
+                                height: Theme.iconSm
+                                source: "window-close"
+                                color: panelCloseMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                            }
+
+                            MouseArea {
+                                id: panelCloseMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.sidePanelOpen = false
+                            }
+
+                            Controls.ToolTip.text: i18n("Close panel")
+                            Controls.ToolTip.visible: panelCloseMouse.containsMouse
+                            Controls.ToolTip.delay: 300
+                        }
+                    }
+
+                    StackLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        currentIndex: root.activeTab
+
+                        // Tab 0: Queue
+                        ColumnLayout {
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Controls.CheckBox {
+                                    text: i18n("Autoplay Radio")
+                                    checked: ytmSettings.autoplayRadio
+                                    onToggled: {
+                                        ytmSettings.autoplayRadio = checked
+                                        ytmSettings.save()
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: queueManager.autoplayRadioActive
+                                    implicitWidth: radioActiveLbl.implicitWidth + Theme.px(12)
+                                    implicitHeight: Theme.px(22)
+                                    radius: Theme.radiusPill
+                                    color: Theme.accentSubtle
+
+                                    Controls.Label {
+                                        id: radioActiveLbl
+                                        anchors.centerIn: parent
+                                        text: i18n("Radio Active")
+                                        color: Theme.accent
+                                        font.pixelSize: Theme.fontXs
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Controls.Button {
+                                    text: i18n("Save")
+                                    icon.name: "document-save"
+                                    enabled: authManager.signedIn && appController.queueModel.count > 0
+                                    onClicked: saveQueueDialog.open()
+                                }
+
+                                Controls.Button {
+                                    text: i18n("Clear")
+                                    icon.name: "edit-clear-all"
+                                    enabled: appController.queueModel.count > 0
+                                    onClicked: queueManager.clear()
+                                }
+                            }
+
+                            ListView {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                spacing: 4
+                                model: appController.queueModel
+
+                                delegate: Item {
+                                    id: qRow
+                                    required property int queueIndex
+                                    required property string videoId
+                                    required property string title
+                                    required property string artistDisplay
+                                    required property string durationText
+                                    required property string imageSource
+                                    required property bool isCurrent
+                                    required property bool isAutoplayTrack
+
+                                    readonly property bool isRowHovered: qRowHover.hovered && Theme.hoveredTrackDelegate === qRow
+
+                                    width: ListView.view ? ListView.view.width : 300
+                                    implicitHeight: Theme.px(56)
+
+                                    HoverHandler {
+                                        id: qRowHover
+                                        onHoveredChanged: {
+                                            if (hovered) {
+                                                Theme.hoveredTrackDelegate = qRow
+                                            } else if (Theme.hoveredTrackDelegate === qRow) {
+                                                Theme.hoveredTrackDelegate = null
+                                            }
+                                        }
+                                    }
+
+                                    onVisibleChanged: {
+                                        if (!visible && Theme.hoveredTrackDelegate === qRow) {
+                                            Theme.hoveredTrackDelegate = null
+                                        }
+                                    }
+
+                                    Component.onDestruction: {
+                                        if (Theme.hoveredTrackDelegate === qRow) {
+                                            Theme.hoveredTrackDelegate = null
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusCard
+                                        color: qRow.isCurrent
+                                               ? Theme.accentSubtle
+                                               : (qRow.isRowHovered ? Theme.hoverOverlay : "transparent")
+                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        z: 0
+                                        hoverEnabled: false
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: queueManager.jumpTo(qRow.queueIndex)
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: Theme.px(8)
+                                        z: 1
+                                        spacing: Theme.px(10)
+
+                                        RoundedImage {
+                                            Layout.preferredWidth: Theme.px(38)
+                                            Layout.preferredHeight: Theme.px(38)
+                                            Layout.minimumWidth: Theme.px(38)
+                                            Layout.minimumHeight: Theme.px(38)
+                                            Layout.alignment: Qt.AlignVCenter
+                                            radius: Theme.radiusControl
+                                            source: qRow.imageSource
+                                            fallbackIcon: "media-optical"
+                                            fallbackIconSize: Theme.iconMd
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: Theme.px(6)
+                                                Controls.Label {
+                                                    Layout.fillWidth: true
+                                                    text: qRow.title
+                                                    color: qRow.isCurrent ? Theme.accent : Theme.textPrimary
+                                                    font.pixelSize: Theme.fontBody
+                                                    font.weight: qRow.isCurrent ? Font.DemiBold : Font.Medium
+                                                    elide: Text.ElideRight
+                                                }
+                                                Rectangle {
+                                                    visible: qRow.isAutoplayTrack
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    implicitWidth: rowRadioLbl.implicitWidth + Theme.px(10)
+                                                    implicitHeight: Theme.px(16)
+                                                    radius: Theme.radiusPill
+                                                    color: Theme.accentSubtle
+
+                                                    Controls.Label {
+                                                        id: rowRadioLbl
+                                                        anchors.centerIn: parent
+                                                        text: i18n("Radio")
+                                                        color: Theme.accent
+                                                        font.pixelSize: Math.max(8, Theme.px(9))
+                                                        font.weight: Font.Bold
+                                                    }
+                                                }
+                                            }
+                                            Controls.Label {
+                                                Layout.fillWidth: true
+                                                text: qRow.artistDisplay
+                                                color: Theme.textSecondary
+                                                font.pixelSize: Theme.fontSm
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        Controls.Label {
+                                            text: qRow.durationText
+                                            color: Theme.textMuted
+                                            font.pixelSize: Theme.fontSm
+                                        }
+
+                                        Controls.ToolButton {
+                                            icon.name: "arrow-up"
+                                            enabled: qRow.queueIndex > 0
+                                            onClicked: queueManager.move(qRow.queueIndex, qRow.queueIndex - 1)
+                                        }
+
+                                        Controls.ToolButton {
+                                            icon.name: "arrow-down"
+                                            enabled: qRow.queueIndex + 1 < appController.queueModel.count
+                                            onClicked: queueManager.move(qRow.queueIndex, qRow.queueIndex + 1)
+                                        }
+
+                                        Controls.ToolButton {
+                                            icon.name: "list-remove"
+                                            onClicked: queueManager.removeAt(qRow.queueIndex)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Tab 1: Synced / Unsynced Lyrics
+                        ColumnLayout {
+                            spacing: Theme.px(10)
+
+                            // Stylish Lyrics Meta + Quick Style Switcher
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.px(8)
+
+                                Rectangle {
+                                    visible: playbackController.lyricsSource.length > 0
+                                    implicitWidth: sourceBadgeRow.implicitWidth + Theme.px(16)
+                                    implicitHeight: Theme.px(26)
+                                    radius: Theme.radiusPill
+                                    color: Theme.glassSurface
+
+                                    RowLayout {
+                                        id: sourceBadgeRow
+                                        anchors.centerIn: parent
+                                        spacing: Theme.px(6)
+
+                                        Rectangle {
+                                            Layout.preferredWidth: Theme.px(7)
+                                            Layout.preferredHeight: Theme.px(7)
+                                            radius: width / 2
+                                            color: playbackController.lyricsSynced ? Theme.accent : Theme.textMuted
+                                        }
+
+                                        Controls.Label {
+                                            text: (playbackController.lyricsSynced ? i18n("Synced") : i18n("Plain"))
+                                                  + " • " + playbackController.lyricsSource
+                                            color: Theme.textSecondary
+                                            font.pixelSize: Theme.fontXs
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Item {
+                                    implicitWidth: styleSwitchRow.implicitWidth + Theme.px(18)
+                                    implicitHeight: Theme.px(26)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusPill
+                                        color: styleSwitchMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface
+                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    RowLayout {
+                                        id: styleSwitchRow
+                                        anchors.centerIn: parent
+                                        spacing: Theme.px(5)
+
+                                        Kirigami.Icon {
+                                            source: "view-media-lyrics"
+                                            Layout.preferredWidth: Theme.iconSm
+                                            Layout.preferredHeight: Theme.iconSm
+                                            color: Theme.accent
+                                        }
+
+                                        Controls.Label {
+                                            text: root.lyricsStyleLabel(root.lyricsStyle)
+                                            color: Theme.textPrimary
+                                            font.pixelSize: Theme.fontXs
+                                            font.weight: Font.DemiBold
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: styleSwitchMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.cycleLyricsStyle()
+                                    }
+
+                                    Controls.ToolTip.text: i18n("Switch lyrics style")
+                                    Controls.ToolTip.visible: styleSwitchMouse.containsMouse
+                                    Controls.ToolTip.delay: 300
+                                }
+
+                                Item {
+                                    implicitWidth: editQueryRow.implicitWidth + Theme.px(18)
+                                    implicitHeight: Theme.px(26)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusPill
+                                        color: root.lyricsSearchOpen
+                                               ? Theme.accentSubtle
+                                               : (editQueryMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface)
+                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    RowLayout {
+                                        id: editQueryRow
+                                        anchors.centerIn: parent
+                                        spacing: Theme.px(5)
+
+                                        Kirigami.Icon {
+                                            source: "edit-find"
+                                            Layout.preferredWidth: Theme.iconSm
+                                            Layout.preferredHeight: Theme.iconSm
+                                            color: root.lyricsSearchOpen ? Theme.accent : Theme.textSecondary
+                                        }
+
+                                        Controls.Label {
+                                            text: lyricsList.count > 0 ? i18n("Edit Query") : i18n("Search Lyrics")
+                                            color: Theme.textPrimary
+                                            font.pixelSize: Theme.fontXs
+                                            font.weight: Font.DemiBold
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: editQueryMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (root.lyricsSearchOpen) {
+                                                root.lyricsSearchOpen = false
+                                            } else {
+                                                root.openLyricsSearch()
+                                            }
+                                        }
+                                    }
+
+                                    Controls.ToolTip.text: i18n("Manually adjust title/artist to search LRCLIB")
+                                    Controls.ToolTip.visible: editQueryMouse.containsMouse
+                                    Controls.ToolTip.delay: 300
+                                }
+                            }
+
+                            // Collapsible inline LRCLIB manual lyrics search bar
+                            Rectangle {
+                                visible: root.lyricsSearchOpen
+                                Layout.fillWidth: true
+                                implicitHeight: searchLyricsCol.implicitHeight + Theme.px(16)
+                                radius: Theme.radiusCard
+                                color: Theme.glassSurface
+
+                                ColumnLayout {
+                                    id: searchLyricsCol
+                                    anchors.fill: parent
+                                    anchors.margins: Theme.px(8)
+                                    spacing: Theme.px(6)
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.px(6)
+
+                                        Controls.TextField {
+                                            id: lyricsTitleField
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            placeholderText: i18n("Song title")
+                                            font.pixelSize: Theme.fontSm
+                                            onAccepted: playbackController.searchLyricsManually(lyricsTitleField.text, lyricsArtistField.text)
+                                        }
+
+                                        Controls.TextField {
+                                            id: lyricsArtistField
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            placeholderText: i18n("Artist")
+                                            font.pixelSize: Theme.fontSm
+                                            onAccepted: playbackController.searchLyricsManually(lyricsTitleField.text, lyricsArtistField.text)
+                                        }
+
+                                        Controls.Button {
+                                            text: i18n("Search")
+                                            icon.name: "edit-find"
+                                            enabled: !playbackController.lyricsSearching
+                                                     && lyricsTitleField.text.trim().length > 0
+                                            onClicked: playbackController.searchLyricsManually(lyricsTitleField.text, lyricsArtistField.text)
+                                        }
+
+                                        Controls.ToolButton {
+                                            icon.name: "dialog-close"
+                                            onClicked: root.lyricsSearchOpen = false
+                                            Controls.ToolTip.text: i18n("Close lyrics search")
+                                            Controls.ToolTip.visible: hovered
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        visible: playbackController.lyricsSearching || playbackController.lyricsStatusMessage.length > 0
+                                        Layout.fillWidth: true
+                                        spacing: Theme.px(6)
+
+                                        Controls.BusyIndicator {
+                                            visible: playbackController.lyricsSearching
+                                            running: playbackController.lyricsSearching
+                                            Layout.preferredWidth: Theme.px(16)
+                                            Layout.preferredHeight: Theme.px(16)
+                                        }
+
+                                        Controls.Label {
+                                            Layout.fillWidth: true
+                                            text: playbackController.lyricsSearching
+                                                  ? i18n("Searching LRCLIB...")
+                                                  : playbackController.lyricsStatusMessage
+                                            color: Theme.textSecondary
+                                            font.pixelSize: Theme.fontXs
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+
+                                ListView {
+                                    id: lyricsList
+                                    anchors.fill: parent
+                                    clip: true
+                                    topMargin: Theme.px(28)
+                                    bottomMargin: Theme.px(48)
+                                    spacing: root.lyricsStyle === "spotlight"
+                                             ? Theme.px(10)
+                                             : (root.lyricsStyle === "karaoke" ? Theme.px(8) : Theme.px(3))
+                                    model: appController.lyricsModel
+
+                                    NumberAnimation {
+                                        id: lyricScrollAnim
+                                        target: lyricsList
+                                        property: "contentY"
+                                        duration: 320
+                                        easing.type: Theme.easeStandard
+                                    }
+
+                                    Connections {
+                                        target: playbackController
+                                        function onActiveLyricIndexChanged() {
+                                            const idx = playbackController.activeLyricIndex
+                                            if (idx < 0 || !playbackController.lyricsSynced || lyricsList.dragging || lyricsList.flicking) {
+                                                return
+                                            }
+                                            const targetItem = lyricsList.itemAtIndex(idx)
+                                            if (targetItem && lyricsList.height > 0 && lyricsList.contentHeight > lyricsList.height) {
+                                                const minY = -lyricsList.topMargin
+                                                const maxY = Math.max(minY, lyricsList.contentHeight + lyricsList.bottomMargin - lyricsList.height)
+                                                const desired = Math.max(minY, Math.min(maxY, targetItem.y - (lyricsList.height - targetItem.height) * 0.42))
+                                                lyricScrollAnim.stop()
+                                                lyricScrollAnim.to = desired
+                                                lyricScrollAnim.start()
+                                            } else {
+                                                lyricsList.positionViewAtIndex(idx, ListView.Center)
+                                            }
+                                        }
+                                    }
+
+                                    Connections {
+                                        target: root
+                                        function onLyricsStyleChanged() {
+                                            lyricScrollAnim.stop()
+                                            if (playbackController.activeLyricIndex >= 0 && playbackController.lyricsSynced) {
+                                                Qt.callLater(function() {
+                                                    lyricsList.positionViewAtIndex(playbackController.activeLyricIndex, ListView.Center)
+                                                })
+                                            }
+                                        }
+                                    }
+
+                                    delegate: Item {
+                                        id: lyricRow
+                                        required property int index
+                                        required property int timeMs
+                                        required property string lyricText
+
+                                        readonly property bool isActive: playbackController.lyricsSynced
+                                                                         && index === playbackController.activeLyricIndex
+                                        readonly property bool hasText: lyricText.trim().length > 0
+                                        readonly property bool canSeek: playbackController.lyricsSynced && timeMs > 0 && hasText
+                                        readonly property int distFromActive: (playbackController.lyricsSynced && playbackController.activeLyricIndex >= 0)
+                                                                              ? Math.abs(index - playbackController.activeLyricIndex)
+                                                                              : 0
+                                        readonly property bool isPast: playbackController.lyricsSynced
+                                                                       && playbackController.activeLyricIndex >= 0
+                                                                       && index < playbackController.activeLyricIndex
+
+                                        width: ListView.view ? ListView.view.width : 300
+                                        implicitHeight: {
+                                            if (root.lyricsStyle === "karaoke") {
+                                                return lyricRow.hasText
+                                                       ? Math.max(lyricContentRow.implicitHeight + (lyricRow.isActive ? Theme.px(24) : Theme.px(14)), Theme.px(34))
+                                                       : Theme.px(26)
+                                            }
+                                            if (root.lyricsStyle === "editorial") {
+                                                return lyricRow.hasText
+                                                       ? Math.max(lyricContentRow.implicitHeight + Theme.px(14), Theme.px(30))
+                                                       : Theme.px(20)
+                                            }
+                                            return lyricRow.hasText
+                                                   ? Math.max(lyricContentRow.implicitHeight + (lyricRow.isActive ? Theme.px(22) : Theme.px(14)), Theme.px(32))
+                                                   : Theme.px(24)
+                                        }
+
+                                        // Spotlight base hover backdrop
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: Theme.radiusNav
+                                            visible: root.lyricsStyle === "spotlight" && !lyricRow.isActive
+                                            color: (lyricRow.canSeek && lyricMouse.containsMouse) ? Theme.hoverOverlay : "transparent"
+                                        }
+
+                                        // Spotlight active ambient gradient wash
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: Theme.radiusNav
+                                            visible: root.lyricsStyle === "spotlight" && lyricRow.isActive
+                                            gradient: Gradient {
+                                                orientation: Gradient.Horizontal
+                                                GradientStop { position: 0.0; color: Theme.withAlpha(root.ambientTint, Theme.isDark ? 0.30 : 0.16) }
+                                                GradientStop { position: 0.55; color: Theme.withAlpha(Theme.accent, Theme.isDark ? 0.12 : 0.08) }
+                                                GradientStop { position: 1.0; color: "transparent" }
+                                            }
+                                        }
+
+                                        // Center Stage (Karaoke) pill focus card
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: Theme.radiusNav
+                                            visible: root.lyricsStyle === "karaoke"
+                                            color: lyricRow.isActive
+                                                   ? Theme.withAlpha(Theme.accent, Theme.isDark ? 0.18 : 0.14)
+                                                   : (lyricRow.canSeek && lyricMouse.containsMouse ? Theme.hoverOverlay : "transparent")
+                                        }
+
+                                        // Liner Notes (Editorial) row highlight
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: Theme.radiusCard
+                                            visible: root.lyricsStyle === "editorial"
+                                            color: lyricRow.isActive
+                                                   ? Theme.withAlpha(Theme.accent, Theme.isDark ? 0.12 : 0.10)
+                                                   : (lyricRow.canSeek && lyricMouse.containsMouse ? Theme.hoverOverlay : "transparent")
+                                        }
+
+                                        RowLayout {
+                                            id: lyricContentRow
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.leftMargin: Theme.px(12)
+                                            anchors.rightMargin: Theme.px(12)
+                                            spacing: Theme.px(10)
+
+                                            // Monospace timestamp column for Liner Notes
+                                            Controls.Label {
+                                                visible: root.lyricsStyle === "editorial" && playbackController.lyricsSynced && lyricRow.hasText
+                                                Layout.preferredWidth: Theme.px(42)
+                                                Layout.alignment: Qt.AlignVCenter
+                                                horizontalAlignment: Text.AlignRight
+                                                text: root.formatLyricTime(lyricRow.timeMs)
+                                                font.family: "monospace"
+                                                font.pixelSize: Theme.fontXs
+                                                font.weight: lyricRow.isActive ? Font.Bold : Font.Normal
+                                                color: lyricRow.isActive ? Theme.accent : Theme.textMuted
+                                            }
+
+                                            // Left accent pill / editorial hairline rule
+                                            Rectangle {
+                                                visible: (root.lyricsStyle === "spotlight" && lyricRow.isActive)
+                                                         || (root.lyricsStyle === "editorial" && lyricRow.hasText)
+                                                Layout.preferredWidth: (root.lyricsStyle === "editorial" && !lyricRow.isActive) ? 1.5 : 3
+                                                Layout.preferredHeight: lyricRow.isActive ? Math.max(Theme.px(20), lyricLabel.implicitHeight) : Theme.px(16)
+                                                Layout.alignment: Qt.AlignVCenter
+                                                radius: 2
+                                                color: lyricRow.isActive ? Theme.accent : Theme.borderStrong
+                                            }
+
+                                            Controls.Label {
+                                                id: lyricLabel
+                                                Layout.fillWidth: true
+                                                Layout.alignment: Qt.AlignVCenter
+                                                horizontalAlignment: root.lyricsStyle === "karaoke" ? Text.AlignHCenter : Text.AlignLeft
+                                                text: lyricRow.hasText ? lyricRow.lyricText : (root.lyricsStyle === "karaoke" ? "• • •" : "♪")
+                                                wrapMode: Text.WordWrap
+                                                font.weight: lyricRow.isActive
+                                                             ? Font.Bold
+                                                             : (root.lyricsStyle === "karaoke" ? Font.Medium : Font.Normal)
+                                                font.pixelSize: {
+                                                    if (root.lyricsStyle === "spotlight") {
+                                                        return lyricRow.isActive ? Theme.px(25) : Theme.px(15)
+                                                    }
+                                                    if (root.lyricsStyle === "karaoke") {
+                                                        return lyricRow.isActive ? Theme.px(23) : Theme.px(15)
+                                                    }
+                                                    return lyricRow.isActive ? Theme.px(18) : Theme.px(15)
+                                                }
+                                                color: lyricRow.isActive
+                                                       ? Theme.textPrimary
+                                                       : (root.lyricsStyle === "editorial" ? Theme.textSecondary : Theme.textPrimary)
+                                                opacity: {
+                                                    if (!lyricRow.hasText) {
+                                                        return 0.35
+                                                    }
+                                                    if (!playbackController.lyricsSynced) {
+                                                        return 0.90
+                                                    }
+                                                    if (lyricRow.isActive) {
+                                                        return 1.0
+                                                    }
+                                                    if (lyricRow.canSeek && lyricMouse.containsMouse) {
+                                                        return 0.95
+                                                    }
+                                                    if (root.lyricsStyle === "editorial") {
+                                                        return lyricRow.isPast ? 0.48 : 0.84
+                                                    }
+                                                    if (lyricRow.isPast) {
+                                                        return lyricRow.distFromActive === 1 ? 0.38 : 0.24
+                                                    }
+                                                    return lyricRow.distFromActive === 1 ? 0.64 : (lyricRow.distFromActive === 2 ? 0.44 : 0.28)
+                                                }
+                                                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                                Behavior on opacity { NumberAnimation { duration: Theme.durNormal } }
+                                            }
+
+                                            // Timestamp chip for Spotlight hover/active
+                                            Rectangle {
+                                                visible: root.lyricsStyle === "spotlight"
+                                                         && lyricRow.canSeek
+                                                         && (lyricMouse.containsMouse || lyricRow.isActive)
+                                                Layout.alignment: Qt.AlignVCenter
+                                                radius: Theme.radiusPill
+                                                color: lyricRow.isActive ? Theme.accentSubtle : Theme.glassElevated
+                                                implicitWidth: spotTimeLbl.implicitWidth + Theme.px(12)
+                                                implicitHeight: Theme.px(20)
+
+                                                Controls.Label {
+                                                    id: spotTimeLbl
+                                                    anchors.centerIn: parent
+                                                    text: root.formatLyricTime(lyricRow.timeMs)
+                                                    font.family: "monospace"
+                                                    font.pixelSize: Theme.px(10)
+                                                    color: lyricRow.isActive ? Theme.accent : Theme.textMuted
+                                                }
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: lyricMouse
+                                            anchors.fill: parent
+                                            enabled: lyricRow.canSeek
+                                            hoverEnabled: lyricRow.canSeek
+                                            cursorShape: lyricRow.canSeek ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: {
+                                                if (lyricRow.canSeek) {
+                                                    mpvController.seek(lyricRow.timeMs / 1000.0)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Kirigami.PlaceholderMessage {
+                                        anchors.centerIn: parent
+                                        width: parent.width - 32
+                                        visible: lyricsList.count === 0
+                                        icon.name: "view-media-lyrics"
+                                        text: playbackController.lyricsSearching
+                                              ? i18n("Searching for lyrics...")
+                                              : (playbackController.lyricsStatusMessage.length > 0
+                                                 ? playbackController.lyricsStatusMessage
+                                                 : i18n("No lyrics available for this track"))
+                                        helpfulAction: Kirigami.Action {
+                                            text: i18n("Search Lyrics")
+                                            icon.name: "edit-find"
+                                            onTriggered: root.openLyricsSearch()
+                                        }
+                                    }
+                                }
+
+                                // Soft top & bottom gradient edge fades
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    height: Theme.px(24)
+                                    z: 2
+                                    visible: lyricsList.count > 0 && !lyricsList.atYBeginning
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0; color: Theme.withAlpha(Theme.bgSurface, Theme.isGlass ? 0.82 : 0.95) }
+                                        GradientStop { position: 1.0; color: "transparent" }
+                                    }
+                                }
+
+                                Rectangle {
+                                    anchors.bottom: parent.bottom
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    height: Theme.px(32)
+                                    z: 2
+                                    visible: lyricsList.count > 0 && !lyricsList.atYEnd
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0; color: "transparent" }
+                                        GradientStop { position: 1.0; color: Theme.withAlpha(Theme.bgSurface, Theme.isGlass ? 0.82 : 0.95) }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Tab 2: Song Credits
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: Theme.px(12)
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.px(8)
+
+                                Controls.Label {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: playbackController.creditsTitle.length > 0
+                                          ? playbackController.creditsTitle
+                                          : (playbackController.hasTrack ? (playbackController.currentTrack.title || "") : i18n("Credits"))
+                                    color: Theme.textPrimary
+                                    font.pixelSize: Theme.fontSubhead
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
+
+                                Rectangle {
+                                    visible: playbackController.creditsSource.length > 0
+                                    implicitWidth: credSourceLbl.implicitWidth + Theme.px(14)
+                                    implicitHeight: Theme.px(24)
+                                    radius: Theme.radiusPill
+                                    color: Theme.glassSurface
+
+                                    Controls.Label {
+                                        id: credSourceLbl
+                                        anchors.centerIn: parent
+                                        text: playbackController.creditsSource
+                                        color: Theme.textSecondary
+                                        font.pixelSize: Theme.fontXs
+                                        font.weight: Font.Medium
+                                    }
+                                }
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+
+                                ListView {
+                                    id: creditsList
+                                    anchors.fill: parent
+                                    clip: true
+                                    spacing: Theme.px(8)
+                                    topMargin: Theme.px(2)
+                                    bottomMargin: Theme.px(12)
+                                    model: playbackController.credits
+
+                                    delegate: Item {
+                                        id: credRow
+                                        required property var modelData
+
+                                        width: ListView.view ? ListView.view.width : 300
+                                        implicitHeight: credCol.implicitHeight + Theme.px(20)
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: Theme.radiusNav
+                                            color: credMouse.containsMouse ? Theme.hoverOverlayStrong : Theme.glassSurface
+                                            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                        }
+
+                                        ColumnLayout {
+                                            id: credCol
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.leftMargin: Theme.px(14)
+                                            anchors.rightMargin: Theme.px(14)
+                                            spacing: Theme.px(3)
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: Theme.px(6)
+
+                                                Controls.Label {
+                                                    Layout.fillWidth: true
+                                                    text: String(credRow.modelData.role || "").toUpperCase()
+                                                    color: Theme.textMuted
+                                                    font.pixelSize: Theme.fontXs
+                                                    font.weight: Font.DemiBold
+                                                    font.letterSpacing: 0.8
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                Kirigami.Icon {
+                                                    source: "edit-copy"
+                                                    Layout.preferredWidth: Theme.iconSm
+                                                    Layout.preferredHeight: Theme.iconSm
+                                                    color: Theme.textSecondary
+                                                    opacity: credMouse.containsMouse ? 0.85 : 0.0
+                                                    Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
+                                                }
+                                            }
+
+                                            Controls.Label {
+                                                Layout.fillWidth: true
+                                                text: credRow.modelData.value || ""
+                                                color: Theme.textPrimary
+                                                font.pixelSize: Theme.fontBody
+                                                font.weight: Font.Medium
+                                                wrapMode: Text.WordWrap
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: credMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: appController.copyText(credRow.modelData.value || "",
+                                                                              credRow.modelData.role || "")
+                                        }
+
+                                        Controls.ToolTip.text: i18n("Click to copy %1", credRow.modelData.role || "")
+                                        Controls.ToolTip.visible: credMouse.containsMouse
+                                        Controls.ToolTip.delay: 400
+                                    }
+                                }
+
+                                Controls.BusyIndicator {
+                                    anchors.centerIn: parent
+                                    visible: playbackController.creditsLoading && playbackController.credits.length === 0
+                                    running: visible
+                                }
+
+                                Kirigami.PlaceholderMessage {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 32
+                                    visible: !playbackController.creditsLoading && playbackController.credits.length === 0
+                                    icon.name: "documentinfo"
+                                    text: i18n("No credits available for this track")
+                                }
+                            }
+                        }
+
+                        // Tab 3: Related
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            spacing: 18
+                            model: appController.relatedModel
+
+                            delegate: ShelfCarousel {
+                                width: ListView.view ? ListView.view.width : 320
+                                onOpenBrowse: function(bId, p) { root.openBrowse(bId, p) }
+                                onItemActivated: function(item) { appController.playShelfItem(item) }
+                                onOpenTrackContextMenu: function(item) { appController.playNextFromMap(item) }
+                            }
+
+                            Kirigami.PlaceholderMessage {
+                                anchors.centerIn: parent
+                                width: parent.width - 32
+                                visible: parent.count === 0 && !appController.relatedLoading
+                                icon.name: "view-media-track"
+                                text: i18n("Related music will appear here while playing")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Kirigami.Dialog {
+        id: saveQueueDialog
+        title: i18n("Save Queue as Playlist")
+        preferredWidth: 380
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: Kirigami.Dialog.Cancel
+
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18n("Save")
+                icon.name: "dialog-ok-apply"
+                enabled: queueTitleField.text.trim().length > 0
+                onTriggered: {
+                    appController.saveQueueAsPlaylist(queueTitleField.text)
+                    queueTitleField.text = ""
+                    saveQueueDialog.close()
+                }
+            }
+        ]
+
+        Controls.TextField {
+            id: queueTitleField
+            Layout.fillWidth: true
+            placeholderText: i18n("Playlist title")
+        }
+    }
+}

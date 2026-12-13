@@ -1,0 +1,10 @@
+[Global]
+IconName=org.kde.kytmusic
+Comment=KytMusic
+Name=KytMusic
+
+[Event/trackChanged]
+Name=Track Changed
+Comment=Notification shown when a new track starts playing
+Action=Popup
+Urgency=Low

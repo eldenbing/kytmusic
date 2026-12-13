@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.kde.kytmusic</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>KytMusic</name>
+  <summary>Native KDE Plasma 6 client for YouTube Music</summary>
+  <description>
+    <p>
+      KytMusic is a native Qt 6 and Kirigami 6 desktop application for YouTube Music
+      designed for KDE Plasma 6 on Wayland. It combines a native C++ Innertube API
+      client with libmpv and yt-dlp for PipeWire audio,
+      MPRIS2 controls, KWallet credential storage, and synced lyrics.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.kde.kytmusic.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+  <provides>
+    <binary>kytmusic</binary>
+  </provides>
+</component>

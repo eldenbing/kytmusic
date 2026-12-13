@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=KytMusic
+GenericName=YouTube Music Player
+Comment=Native KDE Plasma client for YouTube Music
+Exec=@KYTMUSIC_EXEC_PATH@ %U
+Icon=org.kde.kytmusic
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Player;Music;Qt;KDE;
+Keywords=YouTube Music;Music;Streaming;Audio;KDE;
+StartupNotify=true
+SingleMainWindow=true
+MimeType=x-scheme-handler/kytmusic;

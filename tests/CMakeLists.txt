@@ -1,0 +1,13 @@
+function(add_kytmusic_test name source)
+    add_executable(${name} ${source})
+    target_compile_options(${name} PRIVATE -Wall -Wextra)
+    target_link_libraries(${name} PRIVATE kytmusic_core Qt6::Test)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+add_kytmusic_test(test_innertube_parser test_innertube_parser.cpp)
+add_kytmusic_test(test_queue_manager test_queue_manager.cpp)
+add_kytmusic_test(test_lyrics_parser test_lyrics_parser.cpp)
+add_kytmusic_test(test_auth_sapisidhash test_auth_sapisidhash.cpp)
+add_kytmusic_test(test_mpris_metadata test_mpris_metadata.cpp)
+add_kytmusic_test(test_stream_resolver test_stream_resolver.cpp)

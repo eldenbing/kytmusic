@@ -1,0 +1,286 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.kytmusic 1.0
+
+Item {
+    id: root
+
+    required property int trackIndex
+    required property var trackData
+    property bool showRemoveFromPlaylist: false
+    property bool isActiveTrack: false
+
+    readonly property bool isRowHovered: rowHover.hovered && Theme.hoveredTrackDelegate === root
+
+    signal playRequested(int index)
+    signal playNextRequested(var track)
+    signal enqueueRequested(var track)
+    signal startRadioRequested(var track)
+    signal switchVersionRequested(var track)
+    signal addToPlaylistRequested(var track)
+    signal removeFromPlaylistRequested(int index)
+    signal openArtistRequested(string browseId)
+    signal openAlbumRequested(string browseId)
+    signal toggleLikeRequested(var track)
+    signal copyLinkRequested(string videoId)
+
+    implicitHeight: Math.max(Theme.trackRowHeight, rowContent.implicitHeight + Theme.px(12))
+
+    Binding {
+        target: root
+        property: "width"
+        value: root.ListView.view ? root.ListView.view.width : root.width
+        when: root.ListView.view !== null
+    }
+
+    HoverHandler {
+        id: rowHover
+        onHoveredChanged: {
+            if (hovered) {
+                Theme.hoveredTrackDelegate = root
+            } else if (Theme.hoveredTrackDelegate === root) {
+                Theme.hoveredTrackDelegate = null
+            }
+        }
+    }
+
+    onVisibleChanged: {
+        if (!visible && Theme.hoveredTrackDelegate === root) {
+            Theme.hoveredTrackDelegate = null
+        }
+    }
+
+    Component.onDestruction: {
+        if (Theme.hoveredTrackDelegate === root) {
+            Theme.hoveredTrackDelegate = null
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.radiusNav
+        color: root.isActiveTrack
+               ? Theme.accentSubtle
+               : (root.isRowHovered ? Theme.hoverOverlay : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+    }
+
+    function openContextMenu() {
+        menuLoader.active = true
+        if (menuLoader.item) {
+            const fn = menuLoader.item["popup"]
+            if (typeof fn === "function") {
+                fn.call(menuLoader.item)
+            }
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        z: 0
+        hoverEnabled: false
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        cursorShape: Qt.PointingHandCursor
+        onClicked: function(mouse) {
+            if (mouse.button === Qt.RightButton) {
+                root.openContextMenu()
+            } else {
+                root.playRequested(root.trackIndex)
+            }
+        }
+    }
+
+    RowLayout {
+        id: rowContent
+        anchors.fill: parent
+        anchors.leftMargin: Theme.px(10)
+        anchors.rightMargin: Theme.px(10)
+        anchors.topMargin: Theme.px(6)
+        anchors.bottomMargin: Theme.px(6)
+        z: 1
+        spacing: Theme.px(12)
+
+        Item {
+            Layout.preferredWidth: Theme.px(26)
+            Layout.preferredHeight: Theme.px(26)
+            Layout.alignment: Qt.AlignVCenter
+
+            Controls.Label {
+                anchors.centerIn: parent
+                text: root.trackIndex + 1
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSm
+                visible: !root.isRowHovered && !root.isActiveTrack
+            }
+
+            Kirigami.Icon {
+                anchors.centerIn: parent
+                width: Theme.iconMd
+                height: Theme.iconMd
+                source: "media-playback-start"
+                color: root.isActiveTrack ? Theme.accent : Theme.textPrimary
+                visible: root.isRowHovered || root.isActiveTrack
+            }
+        }
+
+        RoundedImage {
+            Layout.preferredWidth: Theme.trackThumbSize
+            Layout.preferredHeight: Theme.trackThumbSize
+            Layout.minimumWidth: Theme.trackThumbSize
+            Layout.minimumHeight: Theme.trackThumbSize
+            Layout.alignment: Qt.AlignVCenter
+            radius: Theme.radiusControl
+            placeholderColor: Theme.bgElevated
+            source: root.trackData.imageSource
+                    || (root.trackData.thumbnailUrl ? appController.artworkUrlFor(root.trackData.thumbnailUrl) : "")
+            fallbackIcon: "media-optical"
+            fallbackIconSize: Theme.iconLg
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: root.trackData.title || ""
+                    font.pixelSize: Theme.fontBody
+                    font.weight: Font.DemiBold
+                    color: root.isActiveTrack ? Theme.accent : Theme.textPrimary
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    visible: root.trackData.isExplicit === true
+                    radius: Theme.radiusControl
+                    color: Theme.glassElevated
+                    implicitWidth: explicitLbl.implicitWidth + 10
+                    implicitHeight: explicitLbl.implicitHeight + 2
+
+                    Controls.Label {
+                        id: explicitLbl
+                        anchors.centerIn: parent
+                        text: "E"
+                        color: Theme.textSecondary
+                        font.weight: Font.Bold
+                        font.pixelSize: Theme.px(10)
+                    }
+                }
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: {
+                    const artist = root.trackData.artistDisplay || ""
+                    const album = root.trackData.albumTitle || ""
+                    if (artist.length > 0 && album.length > 0) return artist + " • " + album
+                    return artist.length > 0 ? artist : album
+                }
+                color: Theme.textSecondary
+                font.pixelSize: Theme.fontSm
+                elide: Text.ElideRight
+            }
+        }
+
+        Controls.ToolButton {
+            icon.name: root.trackData.likeStatus === "LIKE" ? "rating" : "rating-unrated"
+            icon.color: root.trackData.likeStatus === "LIKE" ? Theme.accent : Theme.textSecondary
+            Controls.ToolTip.text: root.trackData.likeStatus === "LIKE" ? i18n("Remove like") : i18n("Like")
+            Controls.ToolTip.visible: hovered
+            opacity: (root.isRowHovered || root.trackData.likeStatus === "LIKE") ? 1.0 : 0.45
+            onClicked: root.toggleLikeRequested(root.trackData)
+        }
+
+        Controls.Label {
+            Layout.preferredWidth: Theme.px(50)
+            Layout.alignment: Qt.AlignVCenter
+            horizontalAlignment: Text.AlignRight
+            text: root.trackData.durationText || ""
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSm
+        }
+
+        Controls.ToolButton {
+            icon.name: "overflow-menu"
+            icon.color: Theme.textSecondary
+            onClicked: root.openContextMenu()
+        }
+    }
+
+    Loader {
+        id: menuLoader
+        active: false
+        sourceComponent: contextMenuComponent
+    }
+
+    Component {
+        id: contextMenuComponent
+
+        Controls.Menu {
+            id: contextMenu
+
+            Controls.MenuItem {
+                text: i18n("Play")
+                icon.name: "media-playback-start"
+                onTriggered: root.playRequested(root.trackIndex)
+            }
+            Controls.MenuItem {
+                text: i18n("Play Next")
+                icon.name: "media-seek-forward"
+                onTriggered: root.playNextRequested(root.trackData)
+            }
+            Controls.MenuItem {
+                text: i18n("Add to Queue")
+                icon.name: "list-add"
+                onTriggered: root.enqueueRequested(root.trackData)
+            }
+            Controls.MenuItem {
+                text: i18n("Start Radio")
+                icon.name: "media-playlist-shuffle"
+                onTriggered: root.startRadioRequested(root.trackData)
+            }
+            Controls.MenuItem {
+                text: i18n("Switch Version…")
+                icon.name: "view-refresh"
+                onTriggered: root.switchVersionRequested(root.trackData)
+            }
+            Controls.MenuSeparator {}
+            Controls.MenuItem {
+                text: i18n("Add to Playlist…")
+                icon.name: "playlist-add"
+                enabled: authManager.signedIn
+                onTriggered: root.addToPlaylistRequested(root.trackData)
+            }
+            Controls.MenuItem {
+                visible: root.showRemoveFromPlaylist && (root.trackData.setVideoId || "").length > 0
+                text: i18n("Remove from Playlist")
+                icon.name: "list-remove"
+                onTriggered: root.removeFromPlaylistRequested(root.trackIndex)
+            }
+            Controls.MenuItem {
+                visible: (root.trackData.albumBrowseId || "").length > 0
+                text: i18n("Go to Album")
+                icon.name: "media-optical"
+                onTriggered: root.openAlbumRequested(root.trackData.albumBrowseId)
+            }
+            Controls.MenuItem {
+                visible: (root.trackData.primaryArtistBrowseId || "").length > 0
+                text: i18n("Go to Artist")
+                icon.name: "view-media-artist"
+                onTriggered: root.openArtistRequested(root.trackData.primaryArtistBrowseId)
+            }
+            Controls.MenuSeparator {}
+            Controls.MenuItem {
+                text: i18n("Copy YouTube Music Link")
+                icon.name: "edit-copy"
+                onTriggered: root.copyLinkRequested(root.trackData.videoId)
+            }
+        }
+    }
+}

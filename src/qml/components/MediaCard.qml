@@ -1,0 +1,197 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.kytmusic 1.0
+
+Controls.ItemDelegate {
+    id: root
+
+    required property var itemData
+    signal clickedItem(var item)
+
+    readonly property bool isArtist: itemData.kind === "artist"
+    readonly property bool isMood: itemData.kind === "mood"
+
+    implicitWidth: Theme.cardWidth
+    implicitHeight: isMood ? Theme.moodCardHeight : Theme.cardHeight
+    width: implicitWidth
+    height: implicitHeight
+    padding: 0
+    hoverEnabled: true
+
+    background: Item {}
+
+    onClicked: root.clickedItem(root.itemData)
+
+    contentItem: Item {
+        // Mood / Genre Card
+        Rectangle {
+            visible: root.isMood
+            anchors.fill: parent
+            anchors.margins: 2
+            radius: Theme.radiusNav
+            color: (root.hovered || root.down) ? Theme.bgCardHover : Theme.bgSurface
+
+            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 12
+                spacing: 10
+
+                Rectangle {
+                    Layout.preferredWidth: 3
+                    Layout.preferredHeight: 24
+                    radius: 2
+                    color: Theme.accent
+                }
+
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: root.itemData.title || ""
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fontBody
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                    maximumLineCount: 2
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        // Standard Poster / Square / Artist Card
+        ColumnLayout {
+            visible: !root.isMood
+            anchors.fill: parent
+            anchors.margins: 4
+            spacing: 8
+
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: width
+                Layout.minimumHeight: width
+
+                Kirigami.ShadowedRectangle {
+                    id: artFrame
+                    anchors.fill: parent
+                    radius: root.isArtist ? width / 2 : Theme.radiusCard
+                    color: Theme.bgCard
+                    shadow.size: root.hovered ? Theme.px(22) : Theme.px(12)
+                    shadow.yOffset: root.hovered ? Theme.px(8) : Theme.px(4)
+                    shadow.color: Theme.shadowColor
+
+                    Behavior on shadow.size { NumberAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
+
+                    RoundedImage {
+                        anchors.fill: parent
+                        source: root.itemData.imageSource || ""
+                        radius: root.isArtist ? width / 2 : Theme.radiusCard
+                        hoverZoom: true
+                        forceZoom: root.hovered
+                        placeholderColor: Theme.bgSurface
+                        fallbackIcon: root.isArtist ? "view-media-artist" : "media-optical"
+                        fallbackIconSize: 38
+                    }
+
+                    // Bottom-right gradient vignette behind Play button on hover
+                    Rectangle {
+                        visible: !root.isArtist
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 68
+                        radius: Theme.radiusCard
+                        opacity: root.hovered ? 0.65 : 0.0
+                        Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
+
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: "transparent" }
+                            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.85) }
+                        }
+                    }
+
+                    // Circular Play badge with subtle drop shadow
+                    Kirigami.ShadowedRectangle {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 10
+                        width: Theme.px(38)
+                        height: Theme.px(38)
+                        radius: width / 2
+                        color: Theme.accent
+                        shadow.size: Theme.px(12)
+                        shadow.yOffset: Theme.px(3)
+                        shadow.color: Theme.shadowColor
+                        opacity: root.hovered ? 0.98 : 0.0
+                        scale: root.hovered ? 1.0 : 0.82
+                        Behavior on opacity { NumberAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
+                        Behavior on scale { NumberAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
+
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconLg
+                            height: Theme.iconLg
+                            source: "media-playback-start"
+                            color: Theme.onAccent
+                        }
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 5
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: root.itemData.title || ""
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontBody
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        horizontalAlignment: root.isArtist ? Text.AlignHCenter : Text.AlignLeft
+                    }
+
+                    Rectangle {
+                        visible: root.itemData.isExplicit === true
+                        Layout.alignment: Qt.AlignVCenter
+                        radius: Theme.radiusControl
+                        color: Theme.glassElevated
+                        implicitWidth: cardExplicitLbl.implicitWidth + 8
+                        implicitHeight: cardExplicitLbl.implicitHeight + 2
+
+                        Controls.Label {
+                            id: cardExplicitLbl
+                            anchors.centerIn: parent
+                            text: "E"
+                            color: Theme.textSecondary
+                            font.weight: Font.Bold
+                            font.pixelSize: Theme.px(10)
+                        }
+                    }
+                }
+
+                Controls.Label {
+                    visible: (root.itemData.subtitle || "").length > 0
+                    Layout.fillWidth: true
+                    text: root.itemData.subtitle || ""
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontSm
+                    elide: Text.ElideRight
+                    maximumLineCount: 2
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: root.isArtist ? Text.AlignHCenter : Text.AlignLeft
+                }
+            }
+
+            Item { Layout.fillHeight: true }
+        }
+    }
+}

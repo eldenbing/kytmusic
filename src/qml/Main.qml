@@ -1,0 +1,1038 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.kytmusic 1.0
+import "components"
+import "dialogs"
+
+Kirigami.ApplicationWindow {
+    id: root
+
+    readonly property bool useSystemWindowFrame: initialUseSystemWindowFrame
+    readonly property bool customFrameActive: !root.useSystemWindowFrame
+    readonly property bool isMaximizedOrFullScreen: root.visibility === Window.Maximized
+                                                    || root.visibility === Window.FullScreen
+    readonly property int windowCornerRadius: (root.customFrameActive && !root.isMaximizedOrFullScreen)
+                                              ? Theme.windowRadius
+                                              : 0
+
+    title: playbackController.hasTrack
+           ? (playbackController.currentTrack.title + " — KytMusic")
+           : i18n("KytMusic")
+    width: miniPlayerMode ? Kirigami.Units.gridUnit * 22 : Kirigami.Units.gridUnit * 76
+    height: miniPlayerMode ? Kirigami.Units.gridUnit * 26 : Kirigami.Units.gridUnit * 50
+    minimumWidth: miniPlayerMode ? Kirigami.Units.gridUnit * 19 : Kirigami.Units.gridUnit * 48
+    minimumHeight: miniPlayerMode ? Kirigami.Units.gridUnit * 23 : Kirigami.Units.gridUnit * 32
+    visible: true
+    flags: root.useSystemWindowFrame ? Qt.Window : (Qt.Window | Qt.FramelessWindowHint)
+    color: root.useSystemWindowFrame ? Theme.bgCanvas : "transparent"
+
+    // Ensure transparent outer frame has no opaque Kirigami background behind rounded corners
+    background: Rectangle {
+        color: root.useSystemWindowFrame ? Theme.bgCanvas : "transparent"
+    }
+
+    Kirigami.Theme.inherit: false
+    Kirigami.Theme.backgroundColor: Theme.bgCanvas
+    Kirigami.Theme.alternateBackgroundColor: Theme.bgSurface
+    Kirigami.Theme.textColor: Theme.textPrimary
+    Kirigami.Theme.disabledTextColor: Theme.textMuted
+    Kirigami.Theme.highlightColor: Theme.accent
+    Kirigami.Theme.highlightedTextColor: Theme.onAccent
+
+    property bool miniPlayerMode: false
+    property bool nowPlayingOpen: false
+    property bool navCollapsed: false
+    property int currentNavIndex: 0
+
+    readonly property bool textInputFocused: {
+        const item = root.activeFocusItem
+        if (!item) {
+            return false
+        }
+        if (item instanceof TextInput || item instanceof TextEdit) {
+            return item["readOnly"] !== true
+        }
+        return false
+    }
+
+    Binding {
+        target: Theme
+        property: "uiScale"
+        value: Math.max(0.85, Math.min(1.50, ytmSettings.uiScale))
+    }
+
+    Binding {
+        target: Theme
+        property: "themePreset"
+        value: ytmSettings.themePreset
+    }
+
+    Binding {
+        target: Theme
+        property: "accentMode"
+        value: ytmSettings.accentMode
+    }
+
+    Binding {
+        target: Theme
+        property: "customAccentColor"
+        value: ytmSettings.customAccentColor
+    }
+
+    Binding {
+        target: Theme
+        property: "hasTrackColor"
+        value: playbackController.hasTrack && Boolean(playbackController.dominantColor)
+    }
+
+    Binding {
+        target: Theme
+        property: "trackColor"
+        value: (playbackController.hasTrack && playbackController.dominantColor)
+               ? playbackController.dominantColor
+               : Theme.systemHighlight
+    }
+
+    function libraryTabForNavIndex(idx) {
+        return (idx >= 2 && idx <= 7) ? (idx - 2) : -1
+    }
+
+    readonly property bool canGoBack: root.nowPlayingOpen || pageStack.depth > 1
+    readonly property string currentPageTitle: {
+        if (root.nowPlayingOpen) {
+            return i18n("Now Playing")
+        }
+        if (pageStack.currentItem && pageStack.currentItem.objectName === "detailPage") {
+            return appController.detailHeader.title || i18n("Details")
+        }
+        switch (root.currentNavIndex) {
+        case 0: return i18n("Home")
+        case 1: return i18n("Search")
+        case 2: return i18n("Liked Songs")
+        case 3: return i18n("Playlists")
+        case 4: return i18n("Albums")
+        case 5: return i18n("Artists")
+        case 6: return i18n("History")
+        case 7: return i18n("Uploads")
+        case 8: return i18n("Settings")
+        default: return i18n("KytMusic")
+        }
+    }
+
+    component SidebarNavItem: Item {
+        id: navItem
+
+        property string label: ""
+        property string iconName: ""
+        property bool active: false
+        property bool collapsed: false
+        property color iconTint: active ? Theme.accent : (navMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+
+        signal triggered()
+
+        implicitHeight: Theme.navItemHeight
+        Layout.fillWidth: true
+        Layout.leftMargin: 10
+        Layout.rightMargin: 10
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radiusNav
+            color: navItem.active
+                   ? Theme.accentSubtle
+                   : (navMouse.containsMouse ? Theme.hoverOverlay : "transparent")
+            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+        }
+
+        // Left active accent indicator pill
+        Rectangle {
+            width: 3
+            height: 18
+            radius: 2
+            color: Theme.accent
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            visible: navItem.active
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: navItem.collapsed ? 0 : 12
+            anchors.rightMargin: navItem.collapsed ? 0 : 12
+            spacing: 10
+
+            Item {
+                Layout.fillWidth: navItem.collapsed
+                Layout.preferredWidth: navItem.collapsed ? -1 : Theme.iconLg
+                Layout.preferredHeight: Theme.iconLg
+
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    width: Theme.iconLg
+                    height: Theme.iconLg
+                    source: navItem.iconName
+                    color: navItem.iconTint
+                }
+            }
+
+            Controls.Label {
+                visible: !navItem.collapsed
+                Layout.fillWidth: true
+                text: navItem.label
+                color: navItem.active
+                       ? Theme.textPrimary
+                       : (navMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+                font.pixelSize: Theme.fontBody
+                font.weight: navItem.active ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+            }
+        }
+
+        MouseArea {
+            id: navMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: navItem.triggered()
+        }
+
+        Controls.ToolTip.text: navItem.label
+        Controls.ToolTip.visible: navItem.collapsed && navMouse.containsMouse
+        Controls.ToolTip.delay: 400
+    }
+
+    Component.onCompleted: {
+        pageStack.parent = contentHost
+        pageStack.anchors.fill = contentHost
+        pageStack.push(homePageComponent)
+    }
+
+    function toggleMaximizeRestore() {
+        if (root.visibility === Window.Maximized) {
+            root.showNormal()
+        } else if (root.visibility !== Window.FullScreen) {
+            root.showMaximized()
+        }
+    }
+
+    function handleWindowClose() {
+        if (ytmSettings.closeToTray) {
+            root.hide()
+        } else {
+            Qt.quit()
+        }
+    }
+
+    onClosing: function(close) {
+        if (ytmSettings.closeToTray) {
+            close.accepted = false
+            root.hide()
+        } else {
+            close.accepted = true
+            Qt.quit()
+        }
+    }
+
+    function navigateBack() {
+        if (root.nowPlayingOpen) {
+            root.nowPlayingOpen = false
+            return true
+        }
+        if (pageStack.depth > 1) {
+            pageStack.pop()
+            return true
+        }
+        return false
+    }
+
+    function refreshCurrentView() {
+        if (pageStack.currentItem && pageStack.currentItem.objectName === "detailPage") {
+            const bId = appController.detailHeader.browseId || ""
+            if (bId.length > 0) {
+                appController.openDetail(bId, "")
+            }
+            return
+        }
+        if (root.currentNavIndex === 0) {
+            appController.loadHome()
+            return
+        }
+        const libTab = libraryTabForNavIndex(root.currentNavIndex)
+        if (libTab >= 0) {
+            appController.loadLibraryTab(libTab)
+            if (libTab === 1) {
+                appController.refreshUserPlaylists()
+            }
+        }
+    }
+
+    function navigateToSection(index) {
+        nowPlayingOpen = false
+        currentNavIndex = index
+        const libTab = libraryTabForNavIndex(index)
+        if (libTab >= 0) {
+            if (pageStack.depth === 1 && pageStack.currentItem && pageStack.currentItem.objectName === "libraryPage") {
+                appController.loadLibraryTab(libTab)
+            } else {
+                pageStack.clear()
+                pageStack.push(libraryPageComponent)
+                appController.loadLibraryTab(libTab)
+            }
+            return
+        }
+        pageStack.clear()
+        switch (index) {
+        case 0:
+            pageStack.push(homePageComponent)
+            break
+        case 1:
+            pageStack.push(searchPageComponent)
+            break
+        case 8:
+            pageStack.push(settingsPageComponent)
+            break
+        }
+    }
+
+    function openBrowseDetail(browseId, params) {
+        nowPlayingOpen = false
+        if (!(pageStack.currentItem && pageStack.currentItem.objectName === "detailPage")) {
+            pageStack.push(detailPageComponent)
+        }
+        appController.openDetail(browseId, params || "")
+    }
+
+    function openPlaylistPicker(track) {
+        if (!authManager.signedIn) {
+            authDialog.open()
+            return
+        }
+        playlistPickerDialog.targetVideoId = track.videoId
+        playlistPickerDialog.targetTrackTitle = track.title
+        playlistPickerDialog.open()
+    }
+
+    function openSwitchVersion(track) {
+        appController.searchTrackVersions(track)
+        switchVersionDialog.open()
+    }
+
+    Connections {
+        target: appController
+        function onStatusToastRequested(message) {
+            root.showPassiveNotification(message)
+        }
+        function onNavigateToDetailRequested(title) {
+            root.nowPlayingOpen = false
+            if (!(pageStack.currentItem && pageStack.currentItem.objectName === "detailPage")) {
+                pageStack.push(detailPageComponent)
+            }
+        }
+    }
+
+    Connections {
+        target: playbackController
+        function onErrorChanged() {
+            if (playbackController.errorMessage.length > 0) {
+                root.showPassiveNotification(playbackController.errorMessage, "long")
+            }
+        }
+    }
+
+    pageStack.columnView.columnResizeMode: Kirigami.ColumnView.SingleColumn
+    pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
+
+    // Opaque interior backing prevents semi-transparent hairlines or HiDPI seams from leaking desktop;
+    // WindowCornerMask still erases only the four 10px outer corner spandrels.
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.bgCanvas
+        visible: !root.miniPlayerMode
+
+        Rectangle {
+            anchors.fill: parent
+            visible: Theme.isGlass && Theme.hasTrackColor
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.withAlpha(Theme.ambientColor, 0.14) }
+                GradientStop { position: 0.36; color: Theme.withAlpha(Theme.ambientColor, 0.04) }
+                GradientStop { position: 0.72; color: "transparent" }
+            }
+        }
+    }
+
+    // Desktop layout: [Sidebar | (HeaderBar + Main Content)] stacked above full-width PlayerBar
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+        visible: !root.miniPlayerMode
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            // Left Navigation Sidebar
+            Rectangle {
+                id: sidebar
+                Layout.preferredWidth: root.navCollapsed ? Theme.sidebarCollapsedWidth : Theme.sidebarWidth
+                Layout.minimumWidth: Layout.preferredWidth
+                Layout.fillHeight: true
+                color: Theme.bgSidebar
+
+                Behavior on Layout.preferredWidth {
+                    NumberAnimation { duration: 150; easing.type: Theme.easeStandard }
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+
+                    // Scaled Brand Header (also draggable to move frameless window)
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Theme.headerHeight
+
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            property real pressX: 0
+                            property real pressY: 0
+                            property bool dragStarted: false
+
+                            onPressed: function(mouse) {
+                                pressX = mouse.x
+                                pressY = mouse.y
+                                dragStarted = false
+                            }
+                            onPositionChanged: function(mouse) {
+                                if (pressed && !dragStarted && (Math.abs(mouse.x - pressX) > 3 || Math.abs(mouse.y - pressY) > 3)) {
+                                    dragStarted = true
+                                    root.startSystemMove()
+                                }
+                            }
+                            onDoubleClicked: {
+                                dragStarted = false
+                                root.toggleMaximizeRestore()
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: root.navCollapsed ? 0 : 14
+                            anchors.rightMargin: root.navCollapsed ? 0 : 14
+                            spacing: 10
+
+                            Item {
+                                Layout.fillWidth: root.navCollapsed
+                                Layout.preferredWidth: root.navCollapsed ? -1 : Theme.px(22)
+                                Layout.preferredHeight: Theme.px(22)
+
+                                Kirigami.Icon {
+                                    anchors.centerIn: parent
+                                    width: Theme.px(22)
+                                    height: Theme.px(22)
+                                    source: "org.kde.kytmusic"
+                                }
+                            }
+
+                            Controls.Label {
+                                visible: !root.navCollapsed
+                                Layout.fillWidth: true
+                                text: i18n("KytMusic")
+                                color: Theme.textPrimary
+                                font.pixelSize: Theme.px(15)
+                                font.weight: Font.Bold
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    Item { Layout.preferredHeight: 10 }
+
+                    Controls.Label {
+                        visible: !root.navCollapsed
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20
+                        Layout.rightMargin: 12
+                        Layout.bottomMargin: 6
+                        text: i18n("BROWSE")
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontXs
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.9
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Repeater {
+                            model: [
+                                { idx: 0, label: i18n("Home"), icon: "go-home" },
+                                { idx: 1, label: i18n("Search"), icon: "edit-find" }
+                            ]
+                            delegate: SidebarNavItem {
+                                required property var modelData
+                                label: modelData.label
+                                iconName: modelData.icon
+                                active: root.currentNavIndex === modelData.idx
+                                collapsed: root.navCollapsed
+                                onTriggered: root.navigateToSection(modelData.idx)
+                            }
+                        }
+                    }
+
+                    Item { Layout.preferredHeight: 14 }
+
+                    Controls.Label {
+                        visible: !root.navCollapsed
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20
+                        Layout.rightMargin: 12
+                        Layout.bottomMargin: 6
+                        text: i18n("LIBRARY")
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontXs
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.9
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Repeater {
+                            model: [
+                                { idx: 2, label: i18n("Liked Songs"), icon: "love" },
+                                { idx: 3, label: i18n("Playlists"), icon: "view-media-playlist" },
+                                { idx: 4, label: i18n("Albums"), icon: "media-album-cover" },
+                                { idx: 5, label: i18n("Artists"), icon: "view-media-artist" },
+                                { idx: 6, label: i18n("History"), icon: "document-open-recent" },
+                                { idx: 7, label: i18n("Uploads"), icon: "cloud-upload" }
+                            ]
+                            delegate: SidebarNavItem {
+                                required property var modelData
+                                label: modelData.label
+                                iconName: modelData.icon
+                                active: root.currentNavIndex === modelData.idx
+                                collapsed: root.navCollapsed
+                                onTriggered: root.navigateToSection(modelData.idx)
+                            }
+                        }
+                    }
+
+                    Item {
+                        visible: !root.navCollapsed && authManager.signedIn && appController.userPlaylists.length > 0
+                        Layout.preferredHeight: 14
+                    }
+
+                    Controls.Label {
+                        visible: !root.navCollapsed && authManager.signedIn && appController.userPlaylists.length > 0
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20
+                        Layout.rightMargin: 12
+                        Layout.bottomMargin: 6
+                        text: i18n("YOUR PLAYLISTS")
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontXs
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.9
+                    }
+
+                    ListView {
+                        visible: !root.navCollapsed && authManager.signedIn && appController.userPlaylists.length > 0
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.leftMargin: 8
+                        Layout.rightMargin: 8
+                        clip: true
+                        spacing: 2
+                        model: appController.userPlaylists
+
+                        delegate: Item {
+                            required property var modelData
+                            width: ListView.view ? ListView.view.width : Theme.px(196)
+                            height: Theme.px(32)
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radiusCard
+                                color: plMouse.containsMouse ? Theme.hoverOverlay : "transparent"
+                                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.px(10)
+                                anchors.rightMargin: Theme.px(10)
+                                spacing: Theme.px(8)
+
+                                Kirigami.Icon {
+                                    source: "view-media-playlist"
+                                    Layout.preferredWidth: Theme.px(15)
+                                    Layout.preferredHeight: Theme.px(15)
+                                    color: plMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                                }
+
+                                Controls.Label {
+                                    Layout.fillWidth: true
+                                    text: modelData.title || ""
+                                    color: plMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                    font.pixelSize: Theme.fontSm
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                id: plMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.openBrowseDetail(modelData.browseId, "")
+                            }
+                        }
+                    }
+
+                    Item {
+                        visible: root.navCollapsed || !authManager.signedIn || appController.userPlaylists.length === 0
+                        Layout.fillHeight: true
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.leftMargin: 16
+                        Layout.rightMargin: 16
+                        Layout.topMargin: 6
+                        color: Theme.hairline
+                        opacity: 0.7
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        Layout.bottomMargin: 8
+                        spacing: 2
+
+                        SidebarNavItem {
+                            label: i18n("Settings")
+                            iconName: "configure"
+                            active: root.currentNavIndex === 8
+                            collapsed: root.navCollapsed
+                            onTriggered: root.navigateToSection(8)
+                        }
+
+                        // Quick Swap Anonymous button when sidebar is collapsed
+                        SidebarNavItem {
+                            visible: root.navCollapsed
+                            label: authManager.anonymousMode
+                                   ? (authManager.hasSavedAccounts
+                                      ? i18n("Swap back to %1", authManager.savedAccountLabel)
+                                      : i18n("Exit Anonymous mode"))
+                                   : i18n("Quick swap to Anonymous mode (doesn't save)")
+                            iconName: authManager.anonymousMode ? "view-private" : "system-switch-user"
+                            active: authManager.anonymousMode
+                            collapsed: true
+                            iconTint: authManager.anonymousMode ? Theme.anonymousAccent : Theme.textSecondary
+                            onTriggered: authManager.toggleAnonymousMode()
+                        }
+
+                        // Bottom-left Account Row + Quick Swap to Anonymous Mode button
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 10
+                            Layout.rightMargin: 10
+                            implicitHeight: Theme.px(42)
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radiusNav
+                                color: authManager.anonymousMode
+                                       ? (acctMouse.containsMouse ? Theme.withAlpha(Theme.anonymousAccent, 0.22) : Theme.anonymousSubtle)
+                                       : (acctMouse.containsMouse ? Theme.hoverOverlay : "transparent")
+                                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                            }
+
+                            MouseArea {
+                                id: acctMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: (authManager.signedIn || authManager.anonymousMode)
+                                           ? root.navigateToSection(8)
+                                           : authDialog.open()
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: root.navCollapsed ? 0 : 10
+                                anchors.rightMargin: root.navCollapsed ? 0 : 6
+                                spacing: 8
+
+                                Item {
+                                    Layout.fillWidth: root.navCollapsed
+                                    Layout.preferredWidth: root.navCollapsed ? -1 : 24
+                                    Layout.preferredHeight: 24
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 24
+                                        height: 24
+                                        radius: Theme.radiusPill
+                                        color: authManager.anonymousMode
+                                               ? Theme.anonymousSubtle
+                                               : (authManager.signedIn ? Theme.accentSubtle : Theme.glassSurface)
+
+                                        Kirigami.Icon {
+                                            anchors.centerIn: parent
+                                            width: 13
+                                            height: 13
+                                            source: authManager.anonymousMode
+                                                    ? "view-private"
+                                                    : (authManager.signedIn ? "user-identity" : "dialog-password")
+                                            color: authManager.anonymousMode
+                                                   ? Theme.anonymousAccent
+                                                   : (authManager.signedIn ? Theme.accent : Theme.textSecondary)
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: !root.navCollapsed
+                                    Layout.fillWidth: true
+                                    spacing: 0
+
+                                    Controls.Label {
+                                        Layout.fillWidth: true
+                                        text: authManager.anonymousMode
+                                              ? i18n("Anonymous")
+                                              : (authManager.signedIn ? authManager.activeAccountLabel : i18n("Sign in"))
+                                        color: Theme.textPrimary
+                                        font.pixelSize: Theme.fontSm
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Controls.Label {
+                                        Layout.fillWidth: true
+                                        text: authManager.anonymousMode
+                                              ? i18n("Not saving history")
+                                              : (authManager.signedIn ? i18n("YouTube Music active") : i18n("Connect account"))
+                                        color: authManager.anonymousMode ? Theme.anonymousAccent : Theme.textMuted
+                                        font.pixelSize: 10
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                // 1-click Quick Swap button (Anonymous <-> Account)
+                                Item {
+                                    id: quickSwapBtn
+                                    visible: !root.navCollapsed
+                                    z: 2
+                                    Layout.preferredWidth: 28
+                                    Layout.preferredHeight: 28
+                                    Layout.alignment: Qt.AlignVCenter
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusCard
+                                        color: quickSwapMouse.containsMouse
+                                               ? (authManager.anonymousMode
+                                                  ? Theme.withAlpha(Theme.anonymousAccent, 0.28)
+                                                  : Theme.hoverOverlayStrong)
+                                               : (authManager.anonymousMode ? Theme.withAlpha(Theme.anonymousAccent, 0.14) : "transparent")
+                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    Kirigami.Icon {
+                                        anchors.centerIn: parent
+                                        width: 15
+                                        height: 15
+                                        source: authManager.anonymousMode ? "system-switch-user" : "view-private"
+                                        color: authManager.anonymousMode
+                                               ? Theme.anonymousAccent
+                                               : (quickSwapMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+                                    }
+
+                                    MouseArea {
+                                        id: quickSwapMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: authManager.toggleAnonymousMode()
+                                    }
+
+                                    Controls.ToolTip.text: authManager.anonymousMode
+                                                           ? (authManager.hasSavedAccounts
+                                                              ? i18n("Swap back to %1", authManager.savedAccountLabel)
+                                                              : i18n("Exit Anonymous mode"))
+                                                           : i18n("Quick swap to Anonymous mode (doesn't save)")
+                                    Controls.ToolTip.visible: quickSwapMouse.containsMouse
+                                    Controls.ToolTip.delay: 300
+                                }
+                            }
+
+                            Controls.ToolTip.text: authManager.anonymousMode
+                                                   ? i18n("Anonymous mode (not saving)")
+                                                   : (authManager.signedIn ? authManager.activeAccountLabel : i18n("Sign in to YouTube Music"))
+                            Controls.ToolTip.visible: root.navCollapsed && acctMouse.containsMouse
+                            Controls.ToolTip.delay: 400
+                        }
+
+                        SidebarNavItem {
+                            label: root.navCollapsed ? i18n("Expand Sidebar") : i18n("Collapse")
+                            iconName: root.navCollapsed ? "sidebar-expand" : "sidebar-collapse"
+                            active: false
+                            collapsed: root.navCollapsed
+                            iconTint: Theme.textMuted
+                            onTriggered: root.navCollapsed = !root.navCollapsed
+                        }
+                    }
+                }
+
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    width: 1
+                    color: Theme.hairline
+                    opacity: 0.75
+                }
+            }
+
+            // Right Column: Seamless 48px HeaderBar + PageStack / NowPlayingSheet
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 0
+
+                HeaderBar {
+                    id: headerBar
+                    Layout.fillWidth: true
+                    windowRef: root
+                    showWindowControls: root.customFrameActive && root.visibility !== Window.FullScreen
+                    isMaximized: root.visibility === Window.Maximized
+                    pageTitle: root.currentPageTitle
+                    canGoBack: root.canGoBack
+                    anonymousMode: authManager.anonymousMode
+                    showRefresh: !root.nowPlayingOpen && (root.currentNavIndex === 0
+                                                          || (root.currentNavIndex >= 2 && root.currentNavIndex <= 7)
+                                                          || (pageStack.currentItem && pageStack.currentItem.objectName === "detailPage"))
+                    showNewPlaylist: !root.nowPlayingOpen
+                                     && root.currentNavIndex === 3
+                                     && !(pageStack.currentItem && pageStack.currentItem.objectName === "detailPage")
+                    newPlaylistEnabled: authManager.signedIn
+                    onBackRequested: root.navigateBack()
+                    onAnonymousBadgeClicked: authManager.toggleAnonymousMode()
+                    onRefreshRequested: root.refreshCurrentView()
+                    onNewPlaylistRequested: {
+                        if (pageStack.currentItem && typeof pageStack.currentItem.openCreatePlaylistDialog === "function") {
+                            pageStack.currentItem.openCreatePlaylistDialog()
+                        }
+                    }
+                    onMinimizeRequested: root.showMinimized()
+                    onMaximizeRestoreRequested: root.toggleMaximizeRestore()
+                    onCloseRequested: root.handleWindowClose()
+                }
+
+                Rectangle {
+                    id: contentHost
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    color: Theme.bgCanvas
+                    clip: true
+
+                    NowPlayingSheet {
+                        id: nowPlayingSheet
+                        anchors.fill: parent
+                        z: 10
+                        visible: !root.miniPlayerMode && root.nowPlayingOpen
+                        onCloseRequested: root.nowPlayingOpen = false
+                        onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
+                        onSwitchVersionRequested: function(t) { root.openSwitchVersion(t) }
+                    }
+                }
+            }
+        }
+
+        // Full-width Persistent Bottom Player Bar
+        PlayerBar {
+            id: playerBar
+            Layout.fillWidth: true
+            visible: !root.miniPlayerMode
+            nowPlayingOpen: root.nowPlayingOpen
+            sidePanelOpen: nowPlayingSheet.sidePanelOpen
+            activeNowPlayingTab: nowPlayingSheet.activeTab
+            onToggleNowPlaying: root.nowPlayingOpen = !root.nowPlayingOpen
+            onOpenNowPlayingTab: function(idx) {
+                if (root.nowPlayingOpen && nowPlayingSheet.sidePanelOpen && nowPlayingSheet.activeTab === idx) {
+                    nowPlayingSheet.sidePanelOpen = false
+                } else {
+                    nowPlayingSheet.activeTab = idx
+                    nowPlayingSheet.sidePanelOpen = true
+                    root.nowPlayingOpen = true
+                }
+            }
+            onOpenEqualizer: equalizerDialog.open()
+            onOpenMiniPlayer: root.miniPlayerMode = true
+            onOpenArtist: function(bId) { root.openBrowseDetail(bId, "") }
+        }
+    }
+
+    // Mini Player overlay
+    MiniPlayerView {
+        anchors.fill: parent
+        z: 20
+        visible: root.miniPlayerMode
+        windowRef: root
+        showWindowControls: root.customFrameActive && root.visibility !== Window.FullScreen
+        onExpandRequested: root.miniPlayerMode = false
+        onCloseRequested: root.handleWindowClose()
+    }
+
+    Shortcut {
+        sequence: "Space"
+        context: Qt.WindowShortcut
+        enabled: playbackController.hasTrack
+                 && !root.textInputFocused
+                 && !authDialog.opened
+                 && !equalizerDialog.opened
+                 && !playlistPickerDialog.opened
+                 && !switchVersionDialog.opened
+                 && !nowPlayingSheet.dialogOpen
+        onActivated: playbackController.togglePlayPause()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        enabled: root.nowPlayingOpen
+                 && !root.miniPlayerMode
+                 && !authDialog.opened
+                 && !equalizerDialog.opened
+                 && !playlistPickerDialog.opened
+                 && !switchVersionDialog.opened
+                 && !nowPlayingSheet.dialogOpen
+        onActivated: {
+            if (nowPlayingSheet.lyricsSearchOpen) {
+                nowPlayingSheet.lyricsSearchOpen = false
+            } else {
+                root.nowPlayingOpen = false
+            }
+        }
+    }
+
+    Shortcut {
+        sequence: "Alt+Left"
+        context: Qt.WindowShortcut
+        enabled: root.canGoBack && !root.miniPlayerMode
+        onActivated: root.navigateBack()
+    }
+
+    // Edge & Corner Resize Handles (disabled when maximized/fullscreen or using system frame)
+    Item {
+        id: resizeHandles
+        objectName: "resizeHandles"
+        anchors.fill: parent
+        z: 70
+        visible: root.customFrameActive && !root.isMaximizedOrFullScreen
+
+        MouseArea { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 10; anchors.rightMargin: 10; height: 6; cursorShape: Qt.SizeVerCursor; acceptedButtons: Qt.LeftButton; onPressed: root.startSystemResize(Qt.TopEdge) }
+        MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 10; anchors.rightMargin: 10; height: 6; cursorShape: Qt.SizeVerCursor; acceptedButtons: Qt.LeftButton; onPressed: root.startSystemResize(Qt.BottomEdge) }
+        MouseArea { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.topMargin: 10; anchors.bottomMargin: 10; width: 6; cursorShape: Qt.SizeHorCursor; acceptedButtons: Qt.LeftButton; onPressed: root.startSystemResize(Qt.LeftEdge) }
+        MouseArea { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.topMargin: 10; anchors.bottomMargin: 10; width: 6; cursorShape: Qt.SizeHorCursor; acceptedButtons: Qt.LeftButton; onPressed: root.startSystemResize(Qt.RightEdge) }
+        MouseArea { anchors.top: parent.top; anchors.left: parent.left; width: 10; height: 10; cursorShape: Qt.SizeFDiagCursor; acceptedButtons: Qt.LeftButton; onPressed: root.startSystemResize(Qt.TopEdge | Qt.LeftEdge) }
+        MouseArea { anchors.top: parent.top; anchors.right: parent.right; width: 10; height: 10; cursorShape: Qt.SizeBDiagCursor; acceptedButtons: Qt.LeftButton; onPressed: root.startSystemResize(Qt.TopEdge | Qt.RightEdge) }
+        MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left; width: 10; height: 10; cursorShape: Qt.SizeBDiagCursor; acceptedButtons: Qt.LeftButton; onPressed: root.startSystemResize(Qt.BottomEdge | Qt.LeftEdge) }
+        MouseArea { anchors.bottom: parent.bottom; anchors.right: parent.right; width: 10; height: 10; cursorShape: Qt.SizeFDiagCursor; acceptedButtons: Qt.LeftButton; onPressed: root.startSystemResize(Qt.BottomEdge | Qt.RightEdge) }
+    }
+
+    // 1px Breeze Dark Frameless Window Border & Corner Cutout
+    Rectangle {
+        anchors.fill: parent
+        z: 1000001
+        visible: root.windowCornerRadius > 0
+        radius: root.windowCornerRadius
+        color: "transparent"
+        border.width: 1
+        border.color: Theme.windowBorder
+        antialiasing: true
+    }
+
+    WindowCornerMask {
+        id: windowCornerMask
+        objectName: "windowCornerMask"
+        anchors.fill: parent
+        z: 1000002
+        visible: root.windowCornerRadius > 0
+        radius: root.windowCornerRadius
+    }
+
+    Component {
+        id: homePageComponent
+        HomePage {
+            onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
+        }
+    }
+
+    Component {
+        id: searchPageComponent
+        SearchPage {
+            onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
+            onAddTrackToPlaylist: function(t) { root.openPlaylistPicker(t) }
+            onSwitchVersion: function(t) { root.openSwitchVersion(t) }
+        }
+    }
+
+    Component {
+        id: libraryPageComponent
+        LibraryPage {
+            objectName: "libraryPage"
+            onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
+            onOpenAuthDialog: authDialog.open()
+            onAddTrackToPlaylist: function(t) { root.openPlaylistPicker(t) }
+            onSwitchVersion: function(t) { root.openSwitchVersion(t) }
+        }
+    }
+
+    Component {
+        id: detailPageComponent
+        DetailPage {
+            objectName: "detailPage"
+            onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
+            onAddTrackToPlaylist: function(t) { root.openPlaylistPicker(t) }
+            onSwitchVersion: function(t) { root.openSwitchVersion(t) }
+        }
+    }
+
+    Component {
+        id: settingsPageComponent
+        SettingsPage {
+            onOpenAuthDialog: authDialog.open()
+            onOpenEqualizer: equalizerDialog.open()
+        }
+    }
+
+    AuthDialog {
+        id: authDialog
+        anchors.centerIn: Controls.Overlay.overlay
+    }
+
+    EqualizerDialog {
+        id: equalizerDialog
+        anchors.centerIn: Controls.Overlay.overlay
+    }
+
+    PlaylistPickerDialog {
+        id: playlistPickerDialog
+        anchors.centerIn: Controls.Overlay.overlay
+    }
+
+    SwitchVersionDialog {
+        id: switchVersionDialog
+        anchors.centerIn: Controls.Overlay.overlay
+    }
+}

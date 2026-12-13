@@ -1,0 +1,8 @@
+build/
+build-*/
+CMakeLists.txt.user*
+*.o
+*.so
+*.a
+.cache/
+compile_commands.json

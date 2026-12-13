@@ -1,0 +1,48 @@
+pkgname=kytmusic-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Native KDE Plasma 6 YouTube Music client built with Qt 6, Kirigami 6, libmpv, and yt-dlp"
+arch=('x86_64')
+url="https://github.com/example/kytmusic"
+license=('GPL-3.0-or-later')
+depends=(
+  'qt6-base'
+  'qt6-declarative'
+  'kirigami'
+  'ki18n'
+  'kcoreaddons'
+  'kconfig'
+  'kiconthemes'
+  'kstatusnotifieritem'
+  'knotifications'
+  'kglobalaccel'
+  'kdbusaddons'
+  'qtkeychain-qt6'
+  'mpv'
+  'yt-dlp'
+  'pipewire'
+  'qqc2-desktop-style'
+  'breeze-icons'
+)
+makedepends=(
+  'cmake'
+  'ninja'
+  'extra-cmake-modules'
+  'pkgconf'
+)
+provides=('kytmusic')
+conflicts=('kytmusic')
+source=()
+sha256sums=()
+
+build() {
+  cmake -B build -S "${startdir}/.." -G Ninja \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="${pkgdir}" cmake --install build
+}

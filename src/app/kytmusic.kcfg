@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name="kytmusicrc"/>
+  <group name="Auth">
+    <entry name="ActiveAccountId" type="String">
+      <label>Active account identifier</label>
+      <default></default>
+    </entry>
+    <entry name="AccountsJson" type="String">
+      <label>Saved non-secret account metadata list</label>
+      <default>[]</default>
+    </entry>
+    <entry name="BrowserCookiesSource" type="String">
+      <label>Optional browser name for yt-dlp --cookies-from-browser</label>
+      <default></default>
+    </entry>
+  </group>
+  <group name="Playback">
+    <entry name="AudioQuality" type="String">
+      <label>Preferred audio quality (auto, high, aac, low)</label>
+      <default>high</default>
+    </entry>
+    <entry name="LoudnessNormalization" type="Bool">
+      <label>Normalize track volume using YouTube loudness metadata</label>
+      <default>true</default>
+    </entry>
+    <entry name="Volume" type="Int">
+      <label>Playback volume percentage</label>
+      <default>80</default>
+      <min>0</min>
+      <max>100</max>
+    </entry>
+    <entry name="Muted" type="Bool">
+      <label>Mute audio output</label>
+      <default>false</default>
+    </entry>
+    <entry name="AutoplayRadio" type="Bool">
+      <label>Automatically continue playback with radio recommendations</label>
+      <default>true</default>
+    </entry>
+    <entry name="EqualizerPreset" type="String">
+      <label>Selected 10-band equalizer preset</label>
+      <default>Flat</default>
+    </entry>
+    <entry name="EqualizerBands" type="String">
+      <label>Comma-separated 10-band equalizer gains in dB</label>
+      <default>0,0,0,0,0,0,0,0,0,0</default>
+    </entry>
+  </group>
+  <group name="Behavior">
+    <entry name="CloseToTray" type="Bool">
+      <label>Minimize to system tray when closing the main window</label>
+      <default>true</default>
+    </entry>
+    <entry name="RestoreQueueOnStartup" type="Bool">
+      <label>Restore playback queue on launch</label>
+      <default>true</default>
+    </entry>
+    <entry name="SyncPlaybackHistory" type="Bool">
+      <label>Report playback telemetry to YouTube Music history</label>
+      <default>true</default>
+    </entry>
+    <entry name="TrackChangeNotifications" type="Bool">
+      <label>Show desktop notifications on track change when unfocused</label>
+      <default>true</default>
+    </entry>
+    <entry name="LrcLibFallback" type="Bool">
+      <label>Fetch synced LRC lyrics from LRCLIB when YouTube Music lyrics are unsynced</label>
+      <default>true</default>
+    </entry>
+    <entry name="UseSystemWindowFrame" type="Bool">
+      <label>Use native system window titlebar and borders</label>
+      <default>false</default>
+    </entry>
+    <entry name="UiScale" type="Double">
+      <label>User interface scale multiplier</label>
+      <default>1.15</default>
+      <min>0.85</min>
+      <max>1.50</max>
+    </entry>
+    <entry name="LyricsStyle" type="String">
+      <label>Lyrics display style (spotlight, karaoke, editorial)</label>
+      <default>spotlight</default>
+    </entry>
+    <entry name="ThemePreset" type="String">
+      <label>Visual theme preset (adaptive-glass, neutral-charcoal, oled-black, native-kde)</label>
+      <default>adaptive-glass</default>
+    </entry>
+    <entry name="AccentMode" type="String">
+      <label>Accent color source (dynamic, system, custom)</label>
+      <default>dynamic</default>
+    </entry>
+    <entry name="CustomAccentColor" type="String">
+      <label>Custom hex accent color used when AccentMode is custom</label>
+      <default>#FA2D48</default>
+    </entry>
+    <entry name="PreferExplicitAudio" type="Bool">
+      <label>Always prefer explicit official audio versions when playing</label>
+      <default>true</default>
+    </entry>
+    <entry name="LoopPlaylistInShuffle" type="Bool">
+      <label>Keep Shuffle looping within the current playlist instead of starting Autoplay Radio</label>
+      <default>true</default>
+    </entry>
+  </group>
+  <group name="Diagnostics">
+    <entry name="YtDlpPath" type="String">
+      <label>Path to yt-dlp executable</label>
+      <default>yt-dlp</default>
+    </entry>
+    <entry name="ArtworkCacheMaxMb" type="Int">
+      <label>Maximum disk artwork cache size in MiB</label>
+      <default>200</default>
+      <min>20</min>
+      <max>2048</max>
+    </entry>
+  </group>
+</kcfg>
