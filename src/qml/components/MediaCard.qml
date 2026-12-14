@@ -88,6 +88,7 @@ Controls.ItemDelegate {
                         anchors.fill: parent
                         source: root.itemData.imageSource || ""
                         radius: root.isArtist ? width / 2 : Theme.radiusCard
+                        maxDecodeSize: 256
                         hoverZoom: true
                         forceZoom: root.hovered
                         placeholderColor: Theme.bgSurface

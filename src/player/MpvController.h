@@ -5,7 +5,9 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QVariantList>
+#include <atomic>
 #include <cstdint>
 #include <mpv/client.h>
 
@@ -96,7 +98,10 @@ private:
     void saveEqualizerSettings() const;
     void updatePlaybackState();
 
+    static void wakeupCallback(void *ctx);
+
     mpv_handle *m_mpv = nullptr;
+    std::atomic<bool> m_wakeupPending{false};
     PlaybackState m_state = PlaybackState::Stopped;
     bool m_mpvPaused = false;
     bool m_coreIdle = true;
@@ -107,6 +112,8 @@ private:
     double m_position = 0.0;
     double m_duration = 0.0;
     double m_bufferedPosition = 0.0;
+    double m_lastEmittedPosition = -1.0;
+    double m_lastEmittedBufferedPosition = -1.0;
     int m_volume = 80;
     bool m_muted = false;
     QString m_audioCodec;
@@ -116,6 +123,7 @@ private:
     bool m_loudnessNorm = true;
     QString m_eqPreset = QStringLiteral("Flat");
     QList<double> m_eqBands;
+    QTimer m_volumeSaveTimer;
 };
 
 } // namespace KytMusic

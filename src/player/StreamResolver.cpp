@@ -19,6 +19,7 @@ namespace {
 constexpr qint64 kStreamTtlSeconds = 4 * 3600;
 constexpr int kMaxTier = static_cast<int>(StreamResolver::ResolveTier::AuthedDefault);
 constexpr int kResolveTimeoutMs = 15000;
+constexpr int kMaxStreamCacheEntries = 100;
 
 void extractHeaders(const QJsonObject &obj, ResolvedStream &stream)
 {
@@ -182,17 +183,50 @@ StreamResolver::~StreamResolver()
         m_prefetchProcess->waitForFinished(500);
         m_prefetchProcess = nullptr;
     }
+    m_prefetchPendingIds.clear();
     m_prefetchWaiters.clear();
 }
 
 void StreamResolver::invalidate(const QString &videoId)
 {
     m_cache.remove(videoId);
+    m_cacheOrder.removeAll(videoId);
 }
 
 void StreamResolver::clearCache()
 {
     m_cache.clear();
+    m_cacheOrder.clear();
+}
+
+void StreamResolver::insertCache(const QString &videoId, const ResolvedStream &stream)
+{
+    if (videoId.isEmpty() || !stream.isValid()) {
+        return;
+    }
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    m_cacheOrder.removeAll(videoId);
+
+    if (m_cache.size() >= kMaxStreamCacheEntries) {
+        QStringList kept;
+        kept.reserve(m_cacheOrder.size());
+        for (const QString &id : std::as_const(m_cacheOrder)) {
+            if (m_cache.contains(id) && m_cache.value(id).isExpired(now)) {
+                m_cache.remove(id);
+            } else if (m_cache.contains(id)) {
+                kept.append(id);
+            }
+        }
+        m_cacheOrder = std::move(kept);
+    }
+
+    while (m_cache.size() >= kMaxStreamCacheEntries && !m_cacheOrder.isEmpty()) {
+        const QString oldest = m_cacheOrder.takeFirst();
+        m_cache.remove(oldest);
+    }
+
+    m_cache.insert(videoId, stream);
+    m_cacheOrder.append(videoId);
 }
 
 void StreamResolver::cancelActive()
@@ -207,6 +241,19 @@ void StreamResolver::cancelActive()
     m_prefetchWaiters.clear();
 }
 
+void StreamResolver::cancelPrefetch()
+{
+    m_prefetchPendingIds.clear();
+    m_prefetchWaiters.clear();
+    if (m_prefetchProcess) {
+        m_prefetchProcess->disconnect(this);
+        m_prefetchProcess->kill();
+        m_prefetchProcess->deleteLater();
+        m_prefetchProcess = nullptr;
+        m_prefetchVideoId.clear();
+    }
+}
+
 QStringList StreamResolver::buildYtDlpArgs(const QString &videoId, int tier) const
 {
     QStringList args{
@@ -215,6 +262,9 @@ QStringList StreamResolver::buildYtDlpArgs(const QString &videoId, int tier) con
         QStringLiteral("--no-warnings"),
         QStringLiteral("--quiet"),
         QStringLiteral("--skip-download"),
+        QStringLiteral("--no-cache-dir"),
+        QStringLiteral("--socket-timeout"),
+        QStringLiteral("10"),
     };
 
     if (qEnvironmentVariableIsSet("SSL_CERT_FILE")) {
@@ -410,6 +460,7 @@ void StreamResolver::resolve(const QString &videoId, ResolveCallback cb, int sta
                 return;
             }
             m_cache.remove(videoId);
+            m_cacheOrder.removeAll(videoId);
         }
     }
 
@@ -417,10 +468,13 @@ void StreamResolver::resolve(const QString &videoId, ResolveCallback cb, int sta
 
     const int initialTier = qBound(0, startTier, kMaxTier);
     if (startTier == 0 && m_prefetchProcess && m_prefetchVideoId == videoId) {
+        m_prefetchPendingIds.clear();
         m_prefetchWaiters.append(std::move(cb));
         return;
     }
 
+    // Abort any competing background prefetch for another track so user skips resolve ASAP
+    cancelPrefetch();
     resolveAttempt(videoId, initialTier, std::move(cb));
 }
 
@@ -462,7 +516,7 @@ void StreamResolver::resolveAttempt(const QString &videoId, int tier, ResolveCal
                     ResolvedStream stream = parseYtDlpJson(stdoutData, videoId, -1, audioQuality);
                     stream.resolverTier = tier;
                     if (stream.isValid()) {
-                        m_cache.insert(videoId, stream);
+                        insertCache(videoId, stream);
                         cb(stream, QString());
                         return;
                     }
@@ -497,20 +551,58 @@ void StreamResolver::resolveAttempt(const QString &videoId, int tier, ResolveCal
 
 void StreamResolver::prefetch(const QString &videoId)
 {
-    if (videoId.isEmpty() || videoId == m_activeVideoId || videoId == m_prefetchVideoId) {
+    if (videoId.isEmpty()) {
         return;
     }
+    prefetchQueue({videoId});
+}
+
+void StreamResolver::prefetchQueue(const QStringList &videoIds)
+{
+    m_prefetchPendingIds.clear();
     const qint64 now = QDateTime::currentSecsSinceEpoch();
-    if (m_cache.contains(videoId) && !m_cache.value(videoId).isExpired(now)) {
+    for (const QString &videoId : videoIds) {
+        if (m_prefetchPendingIds.size() >= 2) {
+            break;
+        }
+        if (videoId.isEmpty()
+            || videoId == m_activeVideoId
+            || videoId == m_prefetchVideoId
+            || m_prefetchPendingIds.contains(videoId)) {
+            continue;
+        }
+        if (m_cache.contains(videoId) && !m_cache.value(videoId).isExpired(now)) {
+            continue;
+        }
+        m_prefetchPendingIds.append(videoId);
+    }
+
+    if (!m_activeProcess && !m_prefetchProcess) {
+        pumpNextPrefetch();
+    }
+}
+
+void StreamResolver::pumpNextPrefetch()
+{
+    if (m_activeProcess || m_prefetchProcess || m_prefetchPendingIds.isEmpty()) {
         return;
     }
-    if (m_prefetchProcess) {
-        m_prefetchProcess->disconnect(this);
-        m_prefetchProcess->kill();
-        m_prefetchProcess->deleteLater();
-        m_prefetchProcess = nullptr;
-        m_prefetchVideoId.clear();
-        m_prefetchWaiters.clear();
+
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QString videoId;
+    while (!m_prefetchPendingIds.isEmpty()) {
+        const QString candidate = m_prefetchPendingIds.takeFirst();
+        if (candidate.isEmpty() || candidate == m_activeVideoId) {
+            continue;
+        }
+        if (m_cache.contains(candidate) && !m_cache.value(candidate).isExpired(now)) {
+            continue;
+        }
+        videoId = candidate;
+        break;
+    }
+    if (videoId.isEmpty()) {
+        return;
     }
 
     const int tier = static_cast<int>(ResolveTier::FastDirect);
@@ -547,11 +639,14 @@ void StreamResolver::prefetch(const QString &videoId)
                     ResolvedStream stream = parseYtDlpJson(out, videoId, -1, audioQuality);
                     stream.resolverTier = tier;
                     if (stream.isValid()) {
-                        m_cache.insert(videoId, stream);
+                        insertCache(videoId, stream);
                         for (const auto &w : waiters) {
                             if (w) {
                                 w(stream, QString());
                             }
+                        }
+                        if (isCurrent) {
+                            pumpNextPrefetch();
                         }
                         return;
                     }
@@ -561,10 +656,15 @@ void StreamResolver::prefetch(const QString &videoId)
                     const ResolveCallback primary = waiters.constFirst();
                     if (tier < kMaxTier && primary) {
                         resolveAttempt(videoId, tier + 1, primary);
-                    } else if (primary) {
+                        return;
+                    }
+                    if (primary) {
                         primary(ResolvedStream{},
                                 errText.isEmpty() ? QStringLiteral("yt-dlp prefetch failed") : errText);
                     }
+                }
+                if (isCurrent) {
+                    pumpNextPrefetch();
                 }
             });
 

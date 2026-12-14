@@ -1,5 +1,6 @@
 #include "DesktopIntegration.h"
 
+#include "cache/ArtworkCache.h"
 #include "kytmusic.h"
 #include "player/MpvController.h"
 #include "player/PlaybackController.h"
@@ -65,7 +66,7 @@ void DesktopIntegration::onTrackStarted(const TrackItem &track, const QString &a
     }
     QPixmap pix;
     if (!artPath.isEmpty()) {
-        pix.load(artPath);
+        pix = QPixmap::fromImage(ArtworkCache::decodeScaledImage(artPath, QSize(128, 128)));
     }
     KNotification::event(KNotification::Notification,
                          track.title,

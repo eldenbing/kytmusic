@@ -7,6 +7,7 @@
 #include <QMap>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <functional>
 
 class QProcess;
@@ -52,9 +53,11 @@ public:
 
     void resolve(const QString &videoId, ResolveCallback cb, int startTier = 0);
     void prefetch(const QString &videoId);
+    void prefetchQueue(const QStringList &videoIds);
     void invalidate(const QString &videoId);
     void clearCache();
     void cancelActive();
+    void cancelPrefetch();
     void checkYtDlpVersion(VersionCallback cb);
 
     QStringList buildYtDlpArgs(const QString &videoId, int tier) const;
@@ -66,13 +69,17 @@ public:
 
 private:
     void resolveAttempt(const QString &videoId, int tier, ResolveCallback cb);
+    void pumpNextPrefetch();
+    void insertCache(const QString &videoId, const ResolvedStream &stream);
 
     AuthManager *m_auth = nullptr;
     QHash<QString, ResolvedStream> m_cache;
+    QStringList m_cacheOrder;
     QProcess *m_activeProcess = nullptr;
     QString m_activeVideoId;
     QProcess *m_prefetchProcess = nullptr;
     QString m_prefetchVideoId;
+    QStringList m_prefetchPendingIds;
     QList<ResolveCallback> m_prefetchWaiters;
 };
 

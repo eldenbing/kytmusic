@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.kde.kytmusic 1.0
 import "components"
@@ -23,8 +24,8 @@ Kirigami.ScrollablePage {
     title: root.sectionTitle
     leftPadding: 0
     rightPadding: 0
-    topPadding: 16
-    bottomPadding: 24
+    topPadding: 0
+    bottomPadding: 0
 
     background: Rectangle { color: Theme.bgCanvas }
 
@@ -51,247 +52,290 @@ Kirigami.ScrollablePage {
         }
     ]
 
-    ColumnLayout {
-        spacing: 20
+    ListView {
+        id: libraryList
+        clip: true
+        topMargin: 16
+        bottomMargin: 24
+        spacing: 4
+        cacheBuffer: 560
+        model: appController.libraryTracksModel
 
-        Kirigami.PlaceholderMessage {
-            Layout.fillWidth: true
-            Layout.margins: 48
-            visible: authManager.anonymousMode
-            icon.name: "view-private"
-            text: i18n("Anonymous Mode Active")
-            explanation: i18n("Your library and listening history are hidden and won't be saved while browsing anonymously.")
-            helpfulAction: Kirigami.Action {
-                text: authManager.hasSavedAccounts
-                      ? i18n("Swap back to %1", authManager.savedAccountLabel)
-                      : i18n("Exit Anonymous Mode")
-                icon.name: "system-switch-user"
-                onTriggered: authManager.setAnonymousMode(false)
-            }
-        }
+        header: Item {
+            width: ListView.view ? ListView.view.width : root.width
+            implicitHeight: libHeaderCol.implicitHeight
+            height: implicitHeight
 
-        Kirigami.PlaceholderMessage {
-            Layout.fillWidth: true
-            Layout.margins: 48
-            visible: !authManager.anonymousMode && !authManager.signedIn && appController.activeLibraryTab !== 4
-            icon.name: "user-identity"
-            text: i18n("Sign in to view your %1", root.sectionTitle)
-            explanation: i18n("Liked songs, playlists, saved albums, subscriptions, and uploads require an authenticated YouTube Music session.")
-            helpfulAction: Kirigami.Action {
-                text: i18n("Sign in…")
-                icon.name: "dialog-password"
-                onTriggered: root.openAuthDialog()
-            }
-        }
+            ColumnLayout {
+                id: libHeaderCol
+                width: parent.width
+                spacing: 20
 
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            Layout.leftMargin: 28
-            Layout.rightMargin: 28
-            type: Kirigami.MessageType.Error
-            visible: appController.libraryError.length > 0
-            text: appController.libraryError
-        }
-
-        // Skeleton loading placeholders (tracks tabs 0/4/5 vs shelf tabs 1/2/3)
-        ColumnLayout {
-            visible: appController.libraryLoading
-                     && appController.libraryTracksModel.count === 0
-                     && appController.libraryShelvesModel.count === 0
-            Layout.fillWidth: true
-            Layout.leftMargin: 28
-            Layout.rightMargin: 28
-            spacing: 10
-
-            // Track list skeleton
-            Repeater {
-                model: (appController.activeLibraryTab === 0 || appController.activeLibraryTab === 4 || appController.activeLibraryTab === 5) ? 8 : 0
-                delegate: RowLayout {
+                Kirigami.PlaceholderMessage {
                     Layout.fillWidth: true
-                    spacing: 12
-                    SkeletonBlock { Layout.preferredWidth: 26; Layout.preferredHeight: 14 }
-                    SkeletonBlock { Layout.preferredWidth: 42; Layout.preferredHeight: 42; radius: Theme.radiusControl }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        SkeletonBlock { Layout.preferredWidth: 220; Layout.preferredHeight: 13 }
-                        SkeletonBlock { Layout.preferredWidth: 150; Layout.preferredHeight: 11 }
+                    Layout.margins: 48
+                    visible: authManager.anonymousMode
+                    icon.name: "view-private"
+                    text: i18n("Anonymous Mode Active")
+                    explanation: i18n("Your library and listening history are hidden and won't be saved while browsing anonymously.")
+                    helpfulAction: Kirigami.Action {
+                        text: authManager.hasSavedAccounts
+                              ? i18n("Swap back to %1", authManager.savedAccountLabel)
+                              : i18n("Exit Anonymous Mode")
+                        icon.name: "system-switch-user"
+                        onTriggered: authManager.setAnonymousMode(false)
                     }
-                    SkeletonBlock { Layout.preferredWidth: 40; Layout.preferredHeight: 12 }
                 }
-            }
 
-            // Card shelf skeleton
-            Repeater {
-                model: (appController.activeLibraryTab >= 1 && appController.activeLibraryTab <= 3) ? 2 : 0
-                delegate: ColumnLayout {
+                Kirigami.PlaceholderMessage {
                     Layout.fillWidth: true
-                    Layout.bottomMargin: 16
-                    spacing: 14
-                    SkeletonBlock { Layout.preferredWidth: 170; Layout.preferredHeight: 22 }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        clip: true
+                    Layout.margins: 48
+                    visible: !authManager.anonymousMode && !authManager.signedIn && appController.activeLibraryTab !== 4
+                    icon.name: "user-identity"
+                    text: i18n("Sign in to view your %1", root.sectionTitle)
+                    explanation: i18n("Liked songs, playlists, saved albums, subscriptions, and uploads require an authenticated YouTube Music session.")
+                    helpfulAction: Kirigami.Action {
+                        text: i18n("Sign in…")
+                        icon.name: "dialog-password"
+                        onTriggered: root.openAuthDialog()
+                    }
+                }
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 28
+                    type: Kirigami.MessageType.Error
+                    visible: appController.libraryError.length > 0
+                    text: appController.libraryError
+                }
+
+                // Skeleton loading placeholders (lazy-instantiated only while loading)
+                Loader {
+                    id: libSkeletonLoader
+                    active: appController.libraryLoading
+                            && appController.libraryTracksModel.count === 0
+                            && appController.libraryShelvesModel.count === 0
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 28
+
+                    sourceComponent: ColumnLayout {
+                        width: libSkeletonLoader.width
+                        spacing: 10
+
+                        // Track list skeleton
                         Repeater {
-                            model: 6
-                            delegate: ColumnLayout {
-                                Layout.preferredWidth: 168
-                                Layout.minimumWidth: 168
-                                spacing: 8
-                                SkeletonBlock {
-                                    Layout.preferredWidth: 168
-                                    Layout.preferredHeight: 168
-                                    radius: appController.activeLibraryTab === 3 ? 84 : Theme.radiusCard
+                            model: (appController.activeLibraryTab === 0 || appController.activeLibraryTab === 4 || appController.activeLibraryTab === 5) ? 8 : 0
+                            delegate: RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+                                SkeletonBlock { Layout.preferredWidth: 26; Layout.preferredHeight: 14 }
+                                SkeletonBlock { Layout.preferredWidth: 42; Layout.preferredHeight: 42; radius: Theme.radiusControl }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    SkeletonBlock { Layout.preferredWidth: 220; Layout.preferredHeight: 13 }
+                                    SkeletonBlock { Layout.preferredWidth: 150; Layout.preferredHeight: 11 }
                                 }
-                                SkeletonBlock { Layout.preferredWidth: 130; Layout.preferredHeight: 13 }
-                                SkeletonBlock { Layout.preferredWidth: 88; Layout.preferredHeight: 11 }
+                                SkeletonBlock { Layout.preferredWidth: 40; Layout.preferredHeight: 12 }
+                            }
+                        }
+
+                        // Card shelf skeleton
+                        Repeater {
+                            model: (appController.activeLibraryTab >= 1 && appController.activeLibraryTab <= 3) ? 2 : 0
+                            delegate: ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.bottomMargin: 16
+                                spacing: 14
+                                SkeletonBlock { Layout.preferredWidth: 170; Layout.preferredHeight: 22 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    clip: true
+                                    Repeater {
+                                        model: 6
+                                        delegate: ColumnLayout {
+                                            Layout.preferredWidth: 168
+                                            Layout.minimumWidth: 168
+                                            spacing: 8
+                                            SkeletonBlock {
+                                                Layout.preferredWidth: 168
+                                                Layout.preferredHeight: 168
+                                                radius: appController.activeLibraryTab === 3 ? 84 : Theme.radiusCard
+                                            }
+                                            SkeletonBlock { Layout.preferredWidth: 130; Layout.preferredHeight: 13 }
+                                            SkeletonBlock { Layout.preferredWidth: 88; Layout.preferredHeight: 11 }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-        }
 
-        Repeater {
-            model: appController.libraryShelvesModel
-            delegate: ShelfCarousel {
-                Layout.fillWidth: true
-                onOpenBrowse: function(bId, p) { root.openBrowse(bId, p) }
-                onItemActivated: function(item) { appController.playShelfItem(item) }
-                onOpenTrackContextMenu: function(item) { appController.playNextFromMap(item) }
-            }
-        }
-
-        ColumnLayout {
-            visible: appController.libraryTracksModel.count > 0
-            Layout.fillWidth: true
-            Layout.leftMargin: 28
-            Layout.rightMargin: 28
-            spacing: 8
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Rectangle {
-                    implicitWidth: libPlayRow.implicitWidth + Theme.px(24)
-                    implicitHeight: Theme.px(34)
-                    radius: Theme.radiusPill
-                    color: libPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
-
-                    RowLayout {
-                        id: libPlayRow
-                        anchors.centerIn: parent
-                        spacing: 6
-                        Kirigami.Icon {
-                            source: "media-playback-start"
-                            Layout.preferredWidth: Theme.iconMd
-                            Layout.preferredHeight: Theme.iconMd
-                            color: Theme.onAccent
-                        }
-                        Controls.Label {
-                            text: i18n("Play")
-                            color: Theme.onAccent
-                            font.pixelSize: Theme.fontBody
-                            font.weight: Font.DemiBold
-                        }
-                    }
-
-                    MouseArea {
-                        id: libPlayMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: appController.playLibraryAll(false)
+                Repeater {
+                    model: appController.libraryShelvesModel
+                    delegate: ShelfCarousel {
+                        Layout.fillWidth: true
+                        onOpenBrowse: function(bId, p) { root.openBrowse(bId, p) }
+                        onItemActivated: function(item) { appController.playShelfItem(item) }
+                        onOpenTrackContextMenu: function(item) { appController.playNextFromMap(item) }
                     }
                 }
 
-                Rectangle {
-                    implicitWidth: libShufRow.implicitWidth + Theme.px(24)
-                    implicitHeight: Theme.px(34)
-                    radius: Theme.radiusPill
-                    color: libShufMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
-                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
-
-                    RowLayout {
-                        id: libShufRow
-                        anchors.centerIn: parent
-                        spacing: 6
-                        Kirigami.Icon {
-                            source: "media-playlist-shuffle"
-                            Layout.preferredWidth: Theme.iconMd
-                            Layout.preferredHeight: Theme.iconMd
-                            color: Theme.textPrimary
-                        }
-                        Controls.Label {
-                            text: i18n("Shuffle")
-                            color: Theme.textPrimary
-                            font.pixelSize: Theme.fontBody
-                            font.weight: Font.Medium
-                        }
-                    }
-
-                    MouseArea {
-                        id: libShufMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: appController.playLibraryAll(true)
-                    }
-                }
-
-                Controls.Label {
-                    Layout.leftMargin: 6
-                    text: i18np("%1 track", "%1 tracks", appController.libraryTracksModel.count)
-                    color: Theme.textMuted
-                    font.pixelSize: Theme.fontSm
-                }
-
-                Item { Layout.fillWidth: true }
-            }
-
-            Repeater {
-                model: appController.libraryTracksModel
-                delegate: TrackDelegate {
-                    required property int index
-                    required property var trackMap
-
+                RowLayout {
+                    visible: appController.libraryTracksModel.count > 0
                     Layout.fillWidth: true
-                    trackIndex: index
-                    trackData: trackMap
-                    isActiveTrack: playbackController.hasTrack
-                                   && playbackController.currentTrack.videoId === trackMap.videoId
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 28
+                    Layout.bottomMargin: 8
+                    spacing: 8
 
-                    onPlayRequested: function(idx) { appController.playTrackModelAt(appController.libraryTracksModel, idx) }
-                    onPlayNextRequested: function(t) { appController.playNextFromMap(t) }
-                    onEnqueueRequested: function(t) { appController.enqueueFromMap(t) }
-                    onStartRadioRequested: function(t) { playbackController.startRadio(t.videoId, t.playlistId || "") }
-                    onSwitchVersionRequested: function(t) { root.switchVersion(t) }
-                    onAddToPlaylistRequested: function(t) { root.addTrackToPlaylist(t) }
-                    onOpenArtistRequested: function(bId) { root.openBrowse(bId, "") }
-                    onOpenAlbumRequested: function(bId) { root.openBrowse(bId, "") }
-                    onToggleLikeRequested: function(t) {
-                        const next = t.likeStatus === "LIKE" ? "INDIFFERENT" : "LIKE"
-                        appController.rateTrack(t.videoId, next)
+                    Rectangle {
+                        implicitWidth: libPlayRow.implicitWidth + Theme.px(24)
+                        implicitHeight: Theme.px(34)
+                        radius: Theme.radiusPill
+                        color: libPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
+
+                        RowLayout {
+                            id: libPlayRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Kirigami.Icon {
+                                source: "media-playback-start"
+                                Layout.preferredWidth: Theme.iconMd
+                                Layout.preferredHeight: Theme.iconMd
+                                color: Theme.onAccent
+                            }
+                            Controls.Label {
+                                text: i18n("Play")
+                                color: Theme.onAccent
+                                font.pixelSize: Theme.fontBody
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
+                        MouseArea {
+                            id: libPlayMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: appController.playLibraryAll(false)
+                        }
                     }
-                    onCopyLinkRequested: function(vId) { appController.copyTrackLink(vId) }
+
+                    Rectangle {
+                        implicitWidth: libShufRow.implicitWidth + Theme.px(24)
+                        implicitHeight: Theme.px(34)
+                        radius: Theme.radiusPill
+                        color: libShufMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
+                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                        RowLayout {
+                            id: libShufRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Kirigami.Icon {
+                                source: "media-playlist-shuffle"
+                                Layout.preferredWidth: Theme.iconMd
+                                Layout.preferredHeight: Theme.iconMd
+                                color: Theme.textPrimary
+                            }
+                            Controls.Label {
+                                text: i18n("Shuffle")
+                                color: Theme.textPrimary
+                                font.pixelSize: Theme.fontBody
+                                font.weight: Font.Medium
+                            }
+                        }
+
+                        MouseArea {
+                            id: libShufMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: appController.playLibraryAll(true)
+                        }
+                    }
+
+                    Controls.Label {
+                        Layout.leftMargin: 6
+                        text: i18np("%1 track", "%1 tracks", appController.libraryTracksModel.count)
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSm
+                    }
+
+                    Item { Layout.fillWidth: true }
                 }
             }
         }
 
-        Controls.Button {
-            visible: appController.hasMoreLibrary && !appController.libraryLoading
-            Layout.alignment: Qt.AlignHCenter
-            text: i18n("Load More")
-            onClicked: appController.loadMoreLibrary()
+        delegate: Item {
+            required property int index
+            required property var trackMap
+
+            width: ListView.view ? ListView.view.width : root.width
+            implicitHeight: trackDel.implicitHeight
+            height: implicitHeight
+
+            TrackDelegate {
+                id: trackDel
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 28
+                anchors.rightMargin: 28
+                trackIndex: parent.index
+                trackData: parent.trackMap
+                isActiveTrack: playbackController.hasTrack
+                               && playbackController.currentTrack.videoId === parent.trackMap.videoId
+
+                onPlayRequested: function(idx) { appController.playTrackModelAt(appController.libraryTracksModel, idx) }
+                onPlayNextRequested: function(t) { appController.playNextFromMap(t) }
+                onEnqueueRequested: function(t) { appController.enqueueFromMap(t) }
+                onStartRadioRequested: function(t) { playbackController.startRadio(t.videoId, t.playlistId || "") }
+                onSwitchVersionRequested: function(t) { root.switchVersion(t) }
+                onAddToPlaylistRequested: function(t) { root.addTrackToPlaylist(t) }
+                onOpenArtistRequested: function(bId) { root.openBrowse(bId, "") }
+                onOpenAlbumRequested: function(bId) { root.openBrowse(bId, "") }
+                onToggleLikeRequested: function(t) {
+                    const next = t.likeStatus === "LIKE" ? "INDIFFERENT" : "LIKE"
+                    appController.rateTrack(t.videoId, next)
+                }
+                onCopyLinkRequested: function(vId) { appController.copyTrackLink(vId) }
+            }
         }
 
-        Controls.BusyIndicator {
-            visible: appController.libraryLoading
-                     && (appController.libraryTracksModel.count > 0 || appController.libraryShelvesModel.count > 0)
-            running: visible
-            Layout.alignment: Qt.AlignHCenter
+        footer: Item {
+            width: ListView.view ? ListView.view.width : root.width
+            implicitHeight: libFooterCol.implicitHeight
+            height: implicitHeight
+
+            ColumnLayout {
+                id: libFooterCol
+                width: parent.width
+                spacing: 12
+
+                Item {
+                    Layout.preferredHeight: (appController.hasMoreLibrary || appController.libraryLoading) ? 12 : 0
+                }
+
+                Controls.Button {
+                    visible: appController.hasMoreLibrary && !appController.libraryLoading
+                    Layout.alignment: Qt.AlignHCenter
+                    text: i18n("Load More")
+                    onClicked: appController.loadMoreLibrary()
+                }
+
+                Controls.BusyIndicator {
+                    visible: appController.libraryLoading
+                             && (appController.libraryTracksModel.count > 0 || appController.libraryShelvesModel.count > 0)
+                    running: visible && (!Window.window || Window.window.visible)
+                    Layout.alignment: Qt.AlignHCenter
+                }
+            }
         }
     }
 

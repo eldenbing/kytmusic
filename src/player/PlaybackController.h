@@ -81,6 +81,7 @@ public:
     Q_INVOKABLE void toggleLikeCurrent();
     Q_INVOKABLE void setTrackRating(const QString &videoId, const QString &rating);
     Q_INVOKABLE void searchLyricsManually(const QString &title, const QString &artist);
+    Q_INVOKABLE void ensureCurrentTrackMetadataLoaded();
     Q_INVOKABLE void ensureCreditsLoaded();
     Q_INVOKABLE void clearError();
 
@@ -158,6 +159,7 @@ private:
     CreditsData m_credits;
     bool m_creditsLoading = false;
     bool m_creditsRequestedForCurrent = false;
+    bool m_nextMetaFetchedForCurrent = false;
     QHash<QString, CreditsData> m_creditsCache;
     QHash<QString, CreditsData> m_streamCreditsCache;
 
@@ -169,6 +171,7 @@ private:
     QTimer m_watchtimeTimer;
     QTimer m_persistPosTimer;
     QTimer m_availabilityTimer;
+    QTimer m_prefetchTimer;
 };
 
 } // namespace KytMusic

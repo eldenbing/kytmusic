@@ -4,21 +4,30 @@
 #include "kytmusic.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QMetaObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QUrl>
+
+#include <atomic>
 
 namespace KytMusic {
 
 namespace {
+
+constexpr int kMaxDominantCacheEntries = 512;
+constexpr qint64 kTouchThrottleSeconds = 60;
 
 class ArtworkImageResponse : public QQuickImageResponse
 {
@@ -38,47 +47,58 @@ public:
             return;
         }
 
+        const QString cachedPath = cache->localPathFor(url);
         QPointer<ArtworkCache> cachePtr(cache);
-        QMetaObject::invokeMethod(cache, [cachePtr, self, url, requestedSize]() {
-            if (!cachePtr || !self) {
+        if (!cachedPath.isEmpty() && QFileInfo::exists(cachedPath)) {
+            startWorkerDecode(cachePtr, url, cachedPath);
+            return;
+        }
+
+        QMetaObject::invokeMethod(cache, [cachePtr, self, url]() {
+            if (!cachePtr || !self || self->m_cancelled.load()) {
                 if (self) {
                     QMetaObject::invokeMethod(self.data(), [self]() {
                         if (!self) {
                             return;
                         }
-                        self->m_error = QStringLiteral("Artwork cache unavailable");
+                        self->m_error = self->m_cancelled.load()
+                                          ? QString()
+                                          : QStringLiteral("Artwork cache unavailable");
                         emit self->finished();
                     }, Qt::QueuedConnection);
                 }
                 return;
             }
-            cachePtr->fetchArtwork(url, [self, requestedSize](const QImage &img, const QString &, const QColor &) {
+            cachePtr->ensureDownloaded(url, [cachePtr, self, url](const QString &localPath) {
                 if (!self) {
                     return;
                 }
-                QImage finalImg;
-                QString err;
-                if (img.isNull()) {
-                    err = QStringLiteral("Failed to load artwork");
-                } else if (requestedSize.width() > 0 && requestedSize.height() > 0) {
-                    finalImg = img.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                } else if (requestedSize.width() > 0 && img.width() > requestedSize.width()) {
-                    finalImg = img.scaledToWidth(requestedSize.width(), Qt::SmoothTransformation);
-                } else if (requestedSize.height() > 0 && img.height() > requestedSize.height()) {
-                    finalImg = img.scaledToHeight(requestedSize.height(), Qt::SmoothTransformation);
-                } else {
-                    finalImg = img;
+                if (self->m_cancelled.load()) {
+                    QMetaObject::invokeMethod(self.data(), [self]() {
+                        if (self) {
+                            emit self->finished();
+                        }
+                    }, Qt::QueuedConnection);
+                    return;
                 }
-                QMetaObject::invokeMethod(self.data(), [self, finalImg = std::move(finalImg), err]() mutable {
-                    if (!self) {
-                        return;
-                    }
-                    self->m_image = std::move(finalImg);
-                    self->m_error = err;
-                    emit self->finished();
-                }, Qt::QueuedConnection);
+                if (localPath.isEmpty()) {
+                    QMetaObject::invokeMethod(self.data(), [self]() {
+                        if (!self) {
+                            return;
+                        }
+                        self->m_error = QStringLiteral("Failed to load artwork");
+                        emit self->finished();
+                    }, Qt::QueuedConnection);
+                    return;
+                }
+                self->startWorkerDecode(cachePtr, url, localPath);
             });
         }, Qt::QueuedConnection);
+    }
+
+    void cancel() override
+    {
+        m_cancelled.store(true);
     }
 
     QQuickTextureFactory *textureFactory() const override
@@ -89,9 +109,49 @@ public:
     QString errorString() const override { return m_error; }
 
 private:
+    void startWorkerDecode(const QPointer<ArtworkCache> &cachePtr, const QString &url, const QString &filePath)
+    {
+        QPointer<ArtworkImageResponse> self(this);
+        const QSize reqSize = m_requestedSize;
+        QThreadPool::globalInstance()->start([self, cachePtr, url, filePath, reqSize]() {
+            if (!self || self->m_cancelled.load()) {
+                if (self) {
+                    QMetaObject::invokeMethod(self.data(), [self]() {
+                        if (self) {
+                            emit self->finished();
+                        }
+                    }, Qt::QueuedConnection);
+                }
+                return;
+            }
+
+            QImage finalImg = ArtworkCache::decodeScaledImage(filePath, reqSize);
+            QString err;
+            if (finalImg.isNull()) {
+                err = QStringLiteral("Failed to decode artwork");
+            } else if (cachePtr) {
+                QMetaObject::invokeMethod(cachePtr.data(), [cachePtr, url, filePath]() {
+                    if (cachePtr) {
+                        cachePtr->touchArtworkThrottled(url, filePath);
+                    }
+                }, Qt::QueuedConnection);
+            }
+
+            QMetaObject::invokeMethod(self.data(), [self, finalImg = std::move(finalImg), err]() mutable {
+                if (!self) {
+                    return;
+                }
+                self->m_image = std::move(finalImg);
+                self->m_error = err;
+                emit self->finished();
+            }, Qt::QueuedConnection);
+        });
+    }
+
     QSize m_requestedSize;
     QImage m_image;
     QString m_error;
+    std::atomic<bool> m_cancelled{false};
 };
 
 } // namespace
@@ -111,6 +171,14 @@ QString ArtworkCache::pathForUrl(const QString &url) const
     return m_cacheDir + QLatin1Char('/') + QString::fromLatin1(hash) + QStringLiteral(".img");
 }
 
+QString ArtworkCache::localPathFor(const QString &url) const
+{
+    if (url.isEmpty()) {
+        return QString();
+    }
+    return pathForUrl(url);
+}
+
 QString ArtworkCache::localFilePathIfCached(const QString &url) const
 {
     if (url.isEmpty()) {
@@ -120,18 +188,49 @@ QString ArtworkCache::localFilePathIfCached(const QString &url) const
     return QFileInfo::exists(path) ? path : QString();
 }
 
+void ArtworkCache::cacheDominantColor(const QString &url, const QColor &color)
+{
+    if (url.isEmpty() || !color.isValid()) {
+        return;
+    }
+    if (m_dominantColorCache.size() >= kMaxDominantCacheEntries) {
+        m_dominantColorCache.clear();
+    }
+    m_dominantColorCache.insert(url, color);
+}
+
 QColor ArtworkCache::dominantColorForUrl(const QString &url) const
 {
-    if (!m_db || url.isEmpty()) {
+    if (url.isEmpty()) {
+        return QColor();
+    }
+    const auto it = m_dominantColorCache.constFind(url);
+    if (it != m_dominantColorCache.constEnd() && it.value().isValid()) {
+        return it.value();
+    }
+    if (!m_db) {
         return QColor();
     }
     const QString hex = m_db->artworkDominantColor(url);
-    return hex.isEmpty() ? QColor() : QColor(hex);
+    if (hex.isEmpty()) {
+        return QColor();
+    }
+    const QColor col(hex);
+    if (col.isValid()) {
+        if (m_dominantColorCache.size() >= kMaxDominantCacheEntries) {
+            m_dominantColorCache.clear();
+        }
+        m_dominantColorCache.insert(url, col);
+    }
+    return col;
 }
 
 qint64 ArtworkCache::totalCacheBytes() const
 {
-    return m_db ? m_db->artworkCacheBytes() : 0;
+    if (m_cachedTotalBytes < 0) {
+        m_cachedTotalBytes = m_db ? m_db->artworkCacheBytes() : 0;
+    }
+    return m_cachedTotalBytes;
 }
 
 void ArtworkCache::clearCache()
@@ -141,9 +240,61 @@ void ArtworkCache::clearCache()
     for (const QString &f : files) {
         dir.remove(f);
     }
+    m_dominantColorCache.clear();
+    m_lastTouchedEpoch.clear();
+    m_cachedTotalBytes = 0;
     if (m_db) {
         m_db->clearArtworkMeta();
     }
+}
+
+QImage ArtworkCache::decodeScaledImage(const QString &filePath, const QSize &requestedSize)
+{
+    if (filePath.isEmpty()) {
+        return QImage();
+    }
+
+    QImageReader reader(filePath);
+    reader.setAutoTransform(true);
+
+    const QSize origSize = reader.size();
+    const bool hasReqWidth = requestedSize.width() > 0;
+    const bool hasReqHeight = requestedSize.height() > 0;
+
+    if (origSize.isValid() && !origSize.isEmpty() && (hasReqWidth || hasReqHeight)) {
+        QSize targetSize = origSize;
+        if (hasReqWidth && hasReqHeight) {
+            targetSize = origSize.scaled(requestedSize, Qt::KeepAspectRatioByExpanding);
+        } else if (hasReqWidth) {
+            const int h = qMax(1, qRound(static_cast<double>(origSize.height()) * requestedSize.width() / origSize.width()));
+            targetSize = QSize(requestedSize.width(), h);
+        } else {
+            const int w = qMax(1, qRound(static_cast<double>(origSize.width()) * requestedSize.height() / origSize.height()));
+            targetSize = QSize(w, requestedSize.height());
+        }
+        // Never upscale beyond native dimensions
+        if (targetSize.width() < origSize.width() && targetSize.height() < origSize.height()) {
+            reader.setScaledSize(targetSize);
+        }
+        return reader.read();
+    }
+
+    QImage img = reader.read();
+    if (img.isNull()) {
+        return img;
+    }
+    if (hasReqWidth && hasReqHeight
+        && (img.width() > requestedSize.width() || img.height() > requestedSize.height())) {
+        const QSize clamped = img.size().scaled(requestedSize, Qt::KeepAspectRatioByExpanding);
+        if (clamped.width() < img.width() && clamped.height() < img.height()) {
+            return img.scaled(clamped, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        }
+    } else if (hasReqWidth && img.width() > requestedSize.width()) {
+        return img.scaledToWidth(requestedSize.width(), Qt::SmoothTransformation);
+    } else if (hasReqHeight && img.height() > requestedSize.height()) {
+        return img.scaledToHeight(requestedSize.height(), Qt::SmoothTransformation);
+    }
+    return img;
 }
 
 QColor ArtworkCache::extractDominantColor(const QImage &image)
@@ -185,44 +336,52 @@ QColor ArtworkCache::extractDominantColor(const QImage &image)
     return QColor::fromHslF(qMax(0.0f, h), s, l);
 }
 
-void ArtworkCache::fetchArtwork(const QString &url, FetchCallback cb)
+void ArtworkCache::touchArtworkThrottled(const QString &url, const QString &filePath)
+{
+    if (!m_db || url.isEmpty() || filePath.isEmpty()) {
+        return;
+    }
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const qint64 last = m_lastTouchedEpoch.value(url, 0);
+    if (now - last < kTouchThrottleSeconds) {
+        return;
+    }
+    if (m_lastTouchedEpoch.size() >= 1024) {
+        m_lastTouchedEpoch.clear();
+    }
+    m_lastTouchedEpoch.insert(url, now);
+    const QColor col = dominantColorForUrl(url);
+    m_db->touchArtwork(url, filePath, QFileInfo(filePath).size(), col.isValid() ? col.name() : QString());
+}
+
+void ArtworkCache::ensureDownloaded(const QString &url, DownloadCallback cb)
 {
     if (url.isEmpty()) {
         if (cb) {
-            cb(QImage(), QString(), QColor());
+            cb(QString());
         }
         return;
     }
 
     const QString path = pathForUrl(url);
     if (QFileInfo::exists(path)) {
-        QImage img(path);
-        if (!img.isNull()) {
-            QColor col = dominantColorForUrl(url);
-            if (!col.isValid()) {
-                col = extractDominantColor(img);
-            }
-            if (m_db) {
-                m_db->touchArtwork(url, path, QFileInfo(path).size(), col.name());
-            }
-            if (cb) {
-                cb(img, path, col);
-            }
-            emit artworkReady(url, path, col);
-            return;
-        }
-    }
-
-    if (m_inflight.contains(url)) {
+        touchArtworkThrottled(url, path);
         if (cb) {
-            m_inflight[url].append(std::move(cb));
+            cb(path);
         }
         return;
     }
 
-    m_inflight[url] = {};
+    if (m_inflightDownloads.contains(url)) {
+        if (cb) {
+            m_inflightDownloads[url].append(std::move(cb));
+        }
+        return;
+    }
+
+    m_inflightDownloads[url] = {};
     if (cb) {
-        m_inflight[url].append(std::move(cb));
+        m_inflightDownloads[url].append(std::move(cb));
     }
 
     QNetworkRequest req{QUrl(url)};
@@ -232,23 +391,26 @@ void ArtworkCache::fetchArtwork(const QString &url, FetchCallback cb)
     QNetworkReply *reply = m_nam->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, url, path]() {
         reply->deleteLater();
-        const auto callbacks = m_inflight.take(url);
-        QImage img;
-        QColor col;
+        const auto callbacks = m_inflightDownloads.take(url);
         QString savedPath;
+        QColor dominant;
 
         if (reply->error() == QNetworkReply::NoError) {
             const QByteArray bytes = reply->readAll();
-            if (img.loadFromData(bytes)) {
-                QFile f(path);
-                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                    f.write(bytes);
-                    f.close();
-                    savedPath = path;
-                    col = extractDominantColor(img);
-                    if (m_db) {
-                        m_db->touchArtwork(url, path, bytes.size(), col.name());
-                        pruneIfNeeded();
+            if (!bytes.isEmpty()) {
+                QSaveFile f(path);
+                if (f.open(QIODevice::WriteOnly)) {
+                    const qint64 written = f.write(bytes);
+                    if (written == bytes.size() && f.commit()) {
+                        savedPath = path;
+                        if (m_cachedTotalBytes >= 0) {
+                            m_cachedTotalBytes += bytes.size();
+                        }
+                        if (m_db) {
+                            m_db->touchArtwork(url, path, bytes.size(), QString());
+                            m_lastTouchedEpoch.insert(url, QDateTime::currentSecsSinceEpoch());
+                            pruneIfNeeded();
+                        }
                     }
                 }
             }
@@ -256,12 +418,66 @@ void ArtworkCache::fetchArtwork(const QString &url, FetchCallback cb)
 
         for (const auto &callback : callbacks) {
             if (callback) {
-                callback(img, savedPath, col);
+                callback(savedPath);
             }
         }
         if (!savedPath.isEmpty()) {
-            emit artworkReady(url, savedPath, col);
+            emit artworkReady(url, savedPath, dominant);
         }
+    });
+}
+
+void ArtworkCache::fetchArtwork(const QString &url, FetchCallback cb)
+{
+    if (url.isEmpty()) {
+        if (cb) {
+            cb(QImage(), QString(), QColor());
+        }
+        return;
+    }
+
+    const QPointer<ArtworkCache> self(this);
+    ensureDownloaded(url, [self, url, cb = std::move(cb)](const QString &localPath) {
+        if (!self) {
+            return;
+        }
+        if (localPath.isEmpty()) {
+            if (cb) {
+                cb(QImage(), QString(), QColor());
+            }
+            return;
+        }
+
+        const QColor cachedColor = self->dominantColorForUrl(url);
+        if (cachedColor.isValid()) {
+            if (cb) {
+                cb(QImage(), localPath, cachedColor);
+            }
+            emit self->artworkReady(url, localPath, cachedColor);
+            return;
+        }
+
+        QThreadPool::globalInstance()->start([self, url, localPath, cb]() {
+            const QImage thumb = decodeScaledImage(localPath, QSize(64, 64));
+            const QColor col = extractDominantColor(thumb);
+            if (!self) {
+                return;
+            }
+            QMetaObject::invokeMethod(self.data(), [self, url, localPath, col, cb]() {
+                if (!self) {
+                    return;
+                }
+                self->cacheDominantColor(url, col);
+                if (self->m_db) {
+                    self->m_db->touchArtwork(url, localPath, QFileInfo(localPath).size(), col.name());
+                    self->m_lastTouchedEpoch.insert(url, QDateTime::currentSecsSinceEpoch());
+                }
+                if (cb) {
+                    cb(QImage(), localPath, col);
+                }
+                emit self->artworkReady(url, localPath, col);
+            }, Qt::QueuedConnection);
+        });
     });
 }
 
@@ -273,7 +489,13 @@ void ArtworkCache::pruneIfNeeded()
     const qint64 maxBytes = static_cast<qint64>(KytMusicSettings::self()->artworkCacheMaxMb()) * 1024LL * 1024LL;
     const QStringList toRemove = m_db->pruneArtworkCache(maxBytes);
     for (const QString &file : toRemove) {
-        QFile::remove(file);
+        const qint64 fileBytes = QFileInfo(file).size();
+        if (QFile::remove(file) && m_cachedTotalBytes >= 0) {
+            m_cachedTotalBytes = qMax(qint64(0), m_cachedTotalBytes - fileBytes);
+        }
+    }
+    if (!toRemove.isEmpty()) {
+        m_cachedTotalBytes = m_db->artworkCacheBytes();
     }
 }
 
@@ -348,10 +570,14 @@ QQuickImageResponse *ArtworkImageProvider::requestImageResponse(const QString &i
     const QString url = QUrl::fromPercentEncoding(id.toUtf8());
     QString fetchUrl = url;
     const int desired = qMax(requestedSize.width(), requestedSize.height());
-    if (desired >= 500) {
-        fetchUrl = ArtworkCache::upgradeArtworkUrl(url, 1200);
-    } else if (desired > 200) {
-        fetchUrl = ArtworkCache::upgradeArtworkUrl(url, qMax(desired, 544));
+    if (desired > 0 && desired <= 128) {
+        fetchUrl = ArtworkCache::upgradeArtworkUrl(url, 180);
+    } else if (desired > 128 && desired <= 256) {
+        fetchUrl = ArtworkCache::upgradeArtworkUrl(url, 320);
+    } else if (desired > 256 && desired <= 400) {
+        fetchUrl = ArtworkCache::upgradeArtworkUrl(url, 544);
+    } else if (desired > 400) {
+        fetchUrl = ArtworkCache::upgradeArtworkUrl(url, 800);
     }
     return new ArtworkImageResponse(m_cache, fetchUrl, requestedSize);
 }

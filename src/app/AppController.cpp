@@ -83,20 +83,25 @@ AppController::AppController(AuthManager *auth,
         }
         loadHome();
         refreshUserPlaylists();
-        loadLibraryTab(m_activeLibraryTab);
+        if (m_libraryEverLoaded) {
+            loadLibraryTab(m_activeLibraryTab);
+        }
     });
     connect(m_auth, &AuthManager::sessionExpiredNotice, this, [this](const QString &msg) {
         emit statusToastRequested(msg);
     });
+    m_diagnosticsTimer.setSingleShot(true);
+    m_diagnosticsTimer.setInterval(1000);
+    connect(&m_diagnosticsTimer, &QTimer::timeout, this, &AppController::diagnosticsChanged);
     connect(m_artwork, &ArtworkCache::artworkReady, this, [this]() {
-        emit diagnosticsChanged();
+        if (!m_diagnosticsTimer.isActive()) {
+            m_diagnosticsTimer.start();
+        }
     });
     connect(m_playback, &PlaybackController::relatedBrowseIdChanged, this, [this](const QString &browseId) {
-        if (!browseId.isEmpty()) {
-            loadRelated(browseId);
-        } else {
-            m_relatedModel->clear();
-        }
+        m_pendingRelatedBrowseId = browseId;
+        m_relatedLoadedForCurrent = false;
+        m_relatedModel->clear();
     });
     connect(m_playback, &PlaybackController::trackRatingUpdated, this, [this](const QString &videoId, const QString &rating) {
         m_searchTracksModel->updateLikeStatus(videoId, rating);
@@ -120,7 +125,7 @@ void AppController::startup()
         loadHome();
         refreshUserPlaylists();
     }
-    checkYtDlp();
+    QTimer::singleShot(2500, this, &AppController::checkYtDlp);
 }
 
 QString AppController::artworkUrlFor(const QString &url) const
@@ -133,7 +138,7 @@ QString AppController::artworkUrlFor(const QString &url) const
 
 QString AppController::highResArtworkUrlFor(const QString &url) const
 {
-    return artworkUrlFor(ArtworkCache::upgradeArtworkUrl(url, 1200));
+    return artworkUrlFor(ArtworkCache::upgradeArtworkUrl(url, 800));
 }
 
 QStringList AppController::searchHistory() const
@@ -270,7 +275,7 @@ void AppController::applySearchResults(const SearchResultsData &data)
     m_hasSearchTopResult = data.hasTopResult;
     m_searchTopResult = data.topResult.toVariantMap();
     if (data.hasTopResult) {
-        m_searchTopResult.insert(QStringLiteral("imageSource"), highResArtworkUrlFor(data.topResult.thumbnailUrl));
+        m_searchTopResult.insert(QStringLiteral("imageSource"), artworkUrlFor(data.topResult.thumbnailUrl));
     }
     QList<TrackItem> tracks = data.tracks;
     QList<HomeShelf> shelves = data.shelves;
@@ -394,6 +399,7 @@ void AppController::clearSearchHistory()
 
 void AppController::loadLibraryTab(int tabIndex)
 {
+    m_libraryEverLoaded = true;
     m_activeLibraryTab = tabIndex;
     m_libraryError.clear();
     m_libraryContinuation.clear();
@@ -607,6 +613,8 @@ void AppController::openDetailInternal(const QString &browseId, const QString &p
             }
         }
 
+        const QString heroArtworkUrl = ArtworkCache::upgradeArtworkUrl(data.thumbnailUrl, 544);
+
         m_detailLoading = false;
         m_currentDetail = data;
         m_detailContinuation = data.continuation;
@@ -617,7 +625,7 @@ void AppController::openDetailInternal(const QString &browseId, const QString &p
             {QStringLiteral("secondSubtitle"), data.secondSubtitle},
             {QStringLiteral("description"), data.description},
             {QStringLiteral("thumbnailUrl"), data.thumbnailUrl},
-            {QStringLiteral("imageSource"), highResArtworkUrlFor(data.thumbnailUrl)},
+            {QStringLiteral("imageSource"), artworkUrlFor(heroArtworkUrl)},
             {QStringLiteral("playlistId"), data.playlistId},
             {QStringLiteral("radioPlaylistId"), data.radioPlaylistId},
             {QStringLiteral("isArtist"), data.isArtist},
@@ -640,9 +648,9 @@ void AppController::openDetailInternal(const QString &browseId, const QString &p
         enqueueVideoArtworkEnrichment(tracks, m_artworkEnrichGen);
         enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
 
-        if (m_artwork && !data.thumbnailUrl.isEmpty()) {
+        if (m_artwork && !heroArtworkUrl.isEmpty()) {
             const QPointer<AppController> self(this);
-            m_artwork->fetchArtwork(data.thumbnailUrl,
+            m_artwork->fetchArtwork(heroArtworkUrl,
                                     [self, detailReqId](const QImage &, const QString &, const QColor &dominant) {
                                         if (!self || detailReqId != self->m_detailReqId || !dominant.isValid()) {
                                             return;
@@ -706,6 +714,18 @@ void AppController::toggleDetailSubscribe()
                                });
 }
 
+void AppController::ensureRelatedLoaded()
+{
+    if (m_playback) {
+        m_playback->ensureCurrentTrackMetadataLoaded();
+    }
+    if (m_relatedLoadedForCurrent || m_relatedLoading || m_pendingRelatedBrowseId.isEmpty()) {
+        return;
+    }
+    m_relatedLoadedForCurrent = true;
+    loadRelated(m_pendingRelatedBrowseId);
+}
+
 void AppController::loadRelated(const QString &browseId)
 {
     if (browseId.isEmpty()) {
@@ -714,9 +734,10 @@ void AppController::loadRelated(const QString &browseId)
     m_relatedLoading = true;
     emit relatedStateChanged();
 
-    m_ytm->fetchBrowse(browseId, QString(), QString(), [this](const BrowseDetailData &data, const QString &err) {
+    const QString expectedId = browseId;
+    m_ytm->fetchBrowse(browseId, QString(), QString(), [this, expectedId](const BrowseDetailData &data, const QString &err) {
         m_relatedLoading = false;
-        if (err.isEmpty()) {
+        if (m_pendingRelatedBrowseId == expectedId && err.isEmpty()) {
             m_relatedModel->setShelves(data.shelves);
         }
         emit relatedStateChanged();

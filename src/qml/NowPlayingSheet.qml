@@ -26,30 +26,40 @@ Item {
         lyricsTitleField.forceActiveFocus()
     }
 
-    onActiveTabChanged: {
-        if (root.visible && root.sidePanelOpen && root.activeTab === 2) {
+    function syncActivePanel() {
+        if (!root.visible) {
+            return
+        }
+        playbackController.ensureCurrentTrackMetadataLoaded()
+        if (!root.sidePanelOpen) {
+            return
+        }
+        if (root.activeTab === 1 && playbackController.lyricsSynced && playbackController.activeLyricIndex >= 0) {
+            Qt.callLater(function() {
+                if (root.visible && root.sidePanelOpen && root.activeTab === 1 && playbackController.activeLyricIndex >= 0) {
+                    lyricsList.positionViewAtIndex(playbackController.activeLyricIndex, ListView.Center)
+                }
+            })
+        } else if (root.activeTab === 2) {
             playbackController.ensureCreditsLoaded()
+        } else if (root.activeTab === 3) {
+            appController.ensureRelatedLoaded()
         }
     }
 
-    onSidePanelOpenChanged: {
-        if (root.visible && root.sidePanelOpen && root.activeTab === 2) {
-            playbackController.ensureCreditsLoaded()
-        }
-    }
-
-    onVisibleChanged: {
-        if (root.visible && root.sidePanelOpen && root.activeTab === 2) {
-            playbackController.ensureCreditsLoaded()
-        }
-    }
+    onActiveTabChanged: syncActivePanel()
+    onSidePanelOpenChanged: syncActivePanel()
+    onVisibleChanged: syncActivePanel()
 
     Connections {
         target: playbackController
         function onCurrentTrackChanged() {
             root.lyricsSearchOpen = false
-            if (root.visible && root.sidePanelOpen && root.activeTab === 2) {
-                playbackController.ensureCreditsLoaded()
+            root.syncActivePanel()
+        }
+        function onRelatedBrowseIdChanged() {
+            if (root.visible && root.sidePanelOpen && root.activeTab === 3) {
+                appController.ensureRelatedLoaded()
             }
         }
     }
@@ -106,7 +116,7 @@ Item {
     Shape {
         id: ambientBackdrop
         anchors.fill: parent
-        visible: playbackController.hasTrack
+        visible: root.visible && playbackController.hasTrack
         opacity: Theme.ambientStrength
 
         ShapePath {
@@ -403,7 +413,8 @@ Item {
                             RoundedImage {
                                 anchors.fill: parent
                                 radius: Theme.radiusArtworkLg
-                                source: playbackController.hasTrack
+                                maxDecodeSize: 768
+                                source: (root.visible && playbackController.hasTrack)
                                         ? appController.highResArtworkUrlFor(playbackController.currentTrack.thumbnailUrl || "")
                                         : ""
                                 fallbackIcon: "media-optical"
@@ -663,6 +674,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 clip: true
+                                cacheBuffer: 480
                                 spacing: 4
                                 model: appController.queueModel
 
@@ -735,7 +747,8 @@ Item {
                                             Layout.minimumHeight: Theme.px(38)
                                             Layout.alignment: Qt.AlignVCenter
                                             radius: Theme.radiusControl
-                                            source: qRow.imageSource
+                                            maxDecodeSize: 96
+                                            source: (root.visible && root.sidePanelOpen && root.activeTab === 0) ? qRow.imageSource : ""
                                             fallbackIcon: "media-optical"
                                             fallbackIconSize: Theme.iconMd
                                         }
@@ -1005,7 +1018,8 @@ Item {
 
                                         Controls.BusyIndicator {
                                             visible: playbackController.lyricsSearching
-                                            running: playbackController.lyricsSearching
+                                            running: root.visible && root.sidePanelOpen && root.activeTab === 1
+                                                     && visible && playbackController.lyricsSearching
                                             Layout.preferredWidth: Theme.px(16)
                                             Layout.preferredHeight: Theme.px(16)
                                         }
@@ -1032,6 +1046,7 @@ Item {
                                     id: lyricsList
                                     anchors.fill: parent
                                     clip: true
+                                    cacheBuffer: 480
                                     topMargin: Theme.px(28)
                                     bottomMargin: Theme.px(48)
                                     spacing: root.lyricsStyle === "spotlight"
@@ -1051,7 +1066,9 @@ Item {
                                         target: playbackController
                                         function onActiveLyricIndexChanged() {
                                             const idx = playbackController.activeLyricIndex
-                                            if (idx < 0 || !playbackController.lyricsSynced || lyricsList.dragging || lyricsList.flicking) {
+                                            if (!root.visible || !root.sidePanelOpen || root.activeTab !== 1
+                                                || idx < 0 || !playbackController.lyricsSynced
+                                                || lyricsList.dragging || lyricsList.flicking) {
                                                 return
                                             }
                                             const targetItem = lyricsList.itemAtIndex(idx)
@@ -1367,6 +1384,7 @@ Item {
                                     id: creditsList
                                     anchors.fill: parent
                                     clip: true
+                                    cacheBuffer: 480
                                     spacing: Theme.px(8)
                                     topMargin: Theme.px(2)
                                     bottomMargin: Theme.px(12)
@@ -1447,7 +1465,7 @@ Item {
                                 Controls.BusyIndicator {
                                     anchors.centerIn: parent
                                     visible: playbackController.creditsLoading && playbackController.credits.length === 0
-                                    running: visible
+                                    running: root.visible && root.sidePanelOpen && root.activeTab === 2 && visible
                                 }
 
                                 Kirigami.PlaceholderMessage {
@@ -1465,6 +1483,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
+                            cacheBuffer: 480
                             spacing: 18
                             model: appController.relatedModel
 

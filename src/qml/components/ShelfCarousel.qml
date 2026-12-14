@@ -121,6 +121,7 @@ ColumnLayout {
                         Layout.minimumHeight: Theme.px(40)
                         Layout.alignment: Qt.AlignVCenter
                         radius: Theme.radiusControl
+                        maxDecodeSize: 96
                         source: shelfRow.modelData.imageSource || ""
                         fallbackIcon: "media-optical"
                         fallbackIconSize: Theme.iconLg
@@ -181,6 +182,7 @@ ColumnLayout {
         bottomMargin: 4
         leftMargin: 4
         rightMargin: 4
+        cacheBuffer: 480
         clip: true
         model: root.isTrackShelf ? [] : root.items
 

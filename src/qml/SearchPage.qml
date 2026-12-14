@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.kde.kytmusic 1.0
 import "components"
@@ -197,55 +198,61 @@ Kirigami.ScrollablePage {
             text: appController.searchError
         }
 
-        // Search Skeleton Loading State
-        ColumnLayout {
-            visible: appController.searchLoading
-                     && appController.searchTracksModel.count === 0
-                     && appController.searchShelvesModel.count === 0
-                     && !appController.hasSearchTopResult
+        // Search Skeleton Loading State (lazy-instantiated only while loading)
+        Loader {
+            id: searchSkeletonLoader
+            active: appController.searchLoading
+                    && appController.searchTracksModel.count === 0
+                    && appController.searchShelvesModel.count === 0
+                    && !appController.hasSearchTopResult
+            visible: active
             Layout.fillWidth: true
             Layout.leftMargin: 28
             Layout.rightMargin: 28
-            spacing: 18
 
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 112
-                radius: 16
-                color: Theme.bgSurface
-                border.width: Theme.isOled ? 1 : 0
-                border.color: Theme.hairline
+            sourceComponent: ColumnLayout {
+                width: searchSkeletonLoader.width
+                spacing: 18
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 16
-                    SkeletonBlock { Layout.preferredWidth: 84; Layout.preferredHeight: 84; radius: Theme.radiusCard }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        SkeletonBlock { Layout.preferredWidth: 80; Layout.preferredHeight: 11 }
-                        SkeletonBlock { Layout.preferredWidth: 220; Layout.preferredHeight: 20 }
-                        SkeletonBlock { Layout.preferredWidth: 150; Layout.preferredHeight: 13 }
-                    }
-                    SkeletonBlock { Layout.preferredWidth: 92; Layout.preferredHeight: 34; radius: Theme.radiusPill }
-                }
-            }
-
-            Repeater {
-                model: 5
-                delegate: RowLayout {
+                Rectangle {
                     Layout.fillWidth: true
-                    spacing: 12
-                    SkeletonBlock { Layout.preferredWidth: 26; Layout.preferredHeight: 14 }
-                    SkeletonBlock { Layout.preferredWidth: 42; Layout.preferredHeight: 42; radius: Theme.radiusControl }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        SkeletonBlock { Layout.preferredWidth: 200; Layout.preferredHeight: 13 }
-                        SkeletonBlock { Layout.preferredWidth: 135; Layout.preferredHeight: 11 }
+                    implicitHeight: 112
+                    radius: 16
+                    color: Theme.bgSurface
+                    border.width: Theme.isOled ? 1 : 0
+                    border.color: Theme.hairline
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 14
+                        spacing: 16
+                        SkeletonBlock { Layout.preferredWidth: 84; Layout.preferredHeight: 84; radius: Theme.radiusCard }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            SkeletonBlock { Layout.preferredWidth: 80; Layout.preferredHeight: 11 }
+                            SkeletonBlock { Layout.preferredWidth: 220; Layout.preferredHeight: 20 }
+                            SkeletonBlock { Layout.preferredWidth: 150; Layout.preferredHeight: 13 }
+                        }
+                        SkeletonBlock { Layout.preferredWidth: 92; Layout.preferredHeight: 34; radius: Theme.radiusPill }
                     }
-                    SkeletonBlock { Layout.preferredWidth: 40; Layout.preferredHeight: 12 }
+                }
+
+                Repeater {
+                    model: 5
+                    delegate: RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        SkeletonBlock { Layout.preferredWidth: 26; Layout.preferredHeight: 14 }
+                        SkeletonBlock { Layout.preferredWidth: 42; Layout.preferredHeight: 42; radius: Theme.radiusControl }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            SkeletonBlock { Layout.preferredWidth: 200; Layout.preferredHeight: 13 }
+                            SkeletonBlock { Layout.preferredWidth: 135; Layout.preferredHeight: 11 }
+                        }
+                        SkeletonBlock { Layout.preferredWidth: 40; Layout.preferredHeight: 12 }
+                    }
                 }
             }
         }
@@ -293,6 +300,7 @@ Kirigami.ScrollablePage {
                     RoundedImage {
                         anchors.fill: parent
                         radius: appController.searchTopResult.kind === "artist" ? width / 2 : Theme.radiusCard
+                        maxDecodeSize: 192
                         source: appController.searchTopResult.imageSource || ""
                         fallbackIcon: appController.searchTopResult.kind === "artist" ? "view-media-artist" : "media-optical"
                         fallbackIconSize: Theme.px(28)
@@ -464,7 +472,7 @@ Kirigami.ScrollablePage {
         Controls.BusyIndicator {
             visible: appController.searchLoading
                      && (appController.searchTracksModel.count > 0 || appController.searchShelvesModel.count > 0)
-            running: visible
+            running: visible && (!Window.window || Window.window.visible)
             Layout.alignment: Qt.AlignHCenter
         }
     }

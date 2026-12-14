@@ -166,8 +166,9 @@ Item {
             RoundedImage {
                 anchors.fill: parent
                 radius: Theme.radiusArtworkLg
-                source: playbackController.hasTrack
-                        ? appController.highResArtworkUrlFor(playbackController.currentTrack.thumbnailUrl || "")
+                maxDecodeSize: 384
+                source: (root.visible && playbackController.hasTrack)
+                        ? appController.artworkUrlFor(playbackController.currentTrack.thumbnailUrl || "")
                         : ""
                 fallbackIcon: "media-optical"
                 fallbackIconSize: Theme.px(44)

@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QSet>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -157,6 +158,7 @@ public:
     Q_INVOKABLE void loadMoreDetail();
     Q_INVOKABLE void toggleDetailSubscribe();
     Q_INVOKABLE void loadRelated(const QString &browseId);
+    Q_INVOKABLE void ensureRelatedLoaded();
 
     // Playback & Queue actions from QML
     Q_INVOKABLE void playTrackFromMap(const QVariantMap &trackMap);
@@ -266,6 +268,7 @@ private:
     QStringList m_searchCacheOrder;
 
     int m_activeLibraryTab = 0;
+    bool m_libraryEverLoaded = false;
     QString m_libraryBrowseId;
     QString m_libraryPlaylistId;
     QString m_libraryContinuation;
@@ -283,6 +286,8 @@ private:
     quint64 m_detailReqId = 0;
 
     bool m_relatedLoading = false;
+    QString m_pendingRelatedBrowseId;
+    bool m_relatedLoadedForCurrent = false;
     QVariantList m_trackVersions;
     bool m_trackVersionsLoading = false;
     QString m_trackVersionsError;
@@ -292,6 +297,7 @@ private:
     bool m_lastAnonymousMode = false;
     QString m_ytDlpVersion = QStringLiteral("Not checked");
     bool m_ytDlpChecking = false;
+    QTimer m_diagnosticsTimer;
 
     QHash<QString, TrackItem> m_resolvedTrackOverrides;
     QSet<QString> m_artworkLookupAttempted;

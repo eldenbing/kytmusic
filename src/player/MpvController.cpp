@@ -12,13 +12,15 @@ namespace KytMusic {
 
 namespace {
 constexpr std::array<int, 10> kEqFrequencies = {31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+} // namespace
 
-void mpvWakeupCallback(void *ctx)
+void MpvController::wakeupCallback(void *ctx)
 {
     auto *self = static_cast<MpvController *>(ctx);
-    QMetaObject::invokeMethod(self, "processEvents", Qt::QueuedConnection);
+    if (!self->m_wakeupPending.exchange(true, std::memory_order_acq_rel)) {
+        QMetaObject::invokeMethod(self, "processEvents", Qt::QueuedConnection);
+    }
 }
-} // namespace
 
 MpvController::MpvController(QObject *parent)
     : QObject(parent)
@@ -36,10 +38,20 @@ MpvController::MpvController(QObject *parent)
             m_eqBands[i] = qBound(-12.0, bandParts.at(i).toDouble(), 12.0);
         }
     }
+
+    m_volumeSaveTimer.setSingleShot(true);
+    m_volumeSaveTimer.setInterval(300);
+    connect(&m_volumeSaveTimer, &QTimer::timeout, this, []() {
+        KytMusicSettings::self()->save();
+    });
 }
 
 MpvController::~MpvController()
 {
+    if (m_volumeSaveTimer.isActive()) {
+        m_volumeSaveTimer.stop();
+        KytMusicSettings::self()->save();
+    }
     if (m_mpv) {
         mpv_set_wakeup_callback(m_mpv, nullptr, nullptr);
         mpv_terminate_destroy(m_mpv);
@@ -61,14 +73,32 @@ bool MpvController::initialize()
     mpv_set_option_string(m_mpv, "vid", "no");
     mpv_set_option_string(m_mpv, "vo", "null");
     mpv_set_option_string(m_mpv, "ao", "pipewire");
+    mpv_set_option_string(m_mpv, "config", "no");
+    mpv_set_option_string(m_mpv, "load-scripts", "no");
+    mpv_set_option_string(m_mpv, "load-auto-profiles", "no");
+    mpv_set_option_string(m_mpv, "load-commands", "no");
+    mpv_set_option_string(m_mpv, "load-console", "no");
+    mpv_set_option_string(m_mpv, "load-context-menu", "no");
+    mpv_set_option_string(m_mpv, "load-positioning", "no");
+    mpv_set_option_string(m_mpv, "load-select", "no");
+    mpv_set_option_string(m_mpv, "load-stats-overlay", "no");
+    mpv_set_option_string(m_mpv, "osc", "no");
+    mpv_set_option_string(m_mpv, "osd-bar", "no");
+    mpv_set_option_string(m_mpv, "osd-level", "0");
+    mpv_set_option_string(m_mpv, "drag-and-drop", "no");
+    mpv_set_option_string(m_mpv, "input-builtin-drag-and-drop", "no");
+    mpv_set_option_string(m_mpv, "input-builtin-dragging", "no");
+    mpv_set_option_string(m_mpv, "input-default-bindings", "no");
+    mpv_set_option_string(m_mpv, "input-vo-keyboard", "no");
+    mpv_set_option_string(m_mpv, "terminal", "no");
     mpv_set_option_string(m_mpv, "gapless-audio", "yes");
     mpv_set_option_string(m_mpv, "ytdl", "no");
     mpv_set_option_string(m_mpv, "audio-display", "no");
     mpv_set_option_string(m_mpv, "keep-open", "no");
     mpv_set_option_string(m_mpv, "network-timeout", "15");
     mpv_set_option_string(m_mpv, "cache", "yes");
-    mpv_set_option_string(m_mpv, "demuxer-max-bytes", "32MiB");
-    mpv_set_option_string(m_mpv, "demuxer-max-back-bytes", "16MiB");
+    mpv_set_option_string(m_mpv, "demuxer-max-bytes", "20MiB");
+    mpv_set_option_string(m_mpv, "demuxer-max-back-bytes", "8MiB");
     mpv_set_option_string(m_mpv, "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
     if (qEnvironmentVariableIsSet("SSL_CERT_FILE")) {
         const QByteArray caFile = qgetenv("SSL_CERT_FILE");
@@ -96,7 +126,7 @@ bool MpvController::initialize()
     mpv_observe_property(m_mpv, 0, "audio-codec-name", MPV_FORMAT_STRING);
     mpv_observe_property(m_mpv, 0, "audio-bitrate", MPV_FORMAT_INT64);
 
-    mpv_set_wakeup_callback(m_mpv, mpvWakeupCallback, this);
+    mpv_set_wakeup_callback(m_mpv, &MpvController::wakeupCallback, this);
     applyAudioFilters();
     return true;
 }
@@ -154,6 +184,8 @@ void MpvController::loadStream(const ResolvedStream &stream, double startSeconds
     m_audioCodec = stream.audioCodec;
     m_audioBitrateKbps = stream.audioBitrateKbps;
     m_currentLoudnessDb = stream.loudnessDb;
+    m_lastEmittedPosition = -1.0;
+    m_lastEmittedBufferedPosition = -1.0;
     emit streamInfoChanged();
 
     applyAudioFilters();
@@ -284,6 +316,8 @@ void MpvController::stop()
     m_position = 0.0;
     m_duration = 0.0;
     m_bufferedPosition = 0.0;
+    m_lastEmittedPosition = -1.0;
+    m_lastEmittedBufferedPosition = -1.0;
     if (m_mpv) {
         const char *cmd[] = {"stop", nullptr};
         mpv_command_async(m_mpv, 0, cmd);
@@ -313,7 +347,7 @@ void MpvController::setVolume(int vol)
     }
     m_volume = clamped;
     KytMusicSettings::self()->setVolume(clamped);
-    KytMusicSettings::self()->save();
+    m_volumeSaveTimer.start();
     if (m_mpv) {
         double d = static_cast<double>(clamped);
         mpv_set_property_async(m_mpv, 0, "volume", MPV_FORMAT_DOUBLE, &d);
@@ -410,6 +444,7 @@ void MpvController::applyAudioFilters()
 
 void MpvController::processEvents()
 {
+    m_wakeupPending.store(false, std::memory_order_release);
     while (m_mpv) {
         mpv_event *event = mpv_wait_event(m_mpv, 0);
         if (!event || event->event_id == MPV_EVENT_NONE) {
@@ -490,14 +525,27 @@ void MpvController::handlePropertyChange(mpv_event_property *prop)
     }
     const QByteArray name(prop->name);
     if (name == "time-pos" && prop->format == MPV_FORMAT_DOUBLE) {
-        m_position = *static_cast<double *>(prop->data);
-        emit positionChanged();
+        const double val = *static_cast<double *>(prop->data);
+        m_position = val;
+        if (m_lastEmittedPosition < 0.0
+            || val <= 0.0
+            || val < m_lastEmittedPosition
+            || qAbs(val - m_lastEmittedPosition) >= 0.1) {
+            m_lastEmittedPosition = val;
+            emit positionChanged();
+        }
     } else if (name == "duration" && prop->format == MPV_FORMAT_DOUBLE) {
         m_duration = *static_cast<double *>(prop->data);
         emit durationChanged();
     } else if (name == "demuxer-cache-duration" && prop->format == MPV_FORMAT_DOUBLE) {
-        m_bufferedPosition = m_position + *static_cast<double *>(prop->data);
-        emit bufferedPositionChanged();
+        const double buf = m_position + *static_cast<double *>(prop->data);
+        m_bufferedPosition = buf;
+        if (m_lastEmittedBufferedPosition < 0.0
+            || buf <= 0.0
+            || qAbs(buf - m_lastEmittedBufferedPosition) >= 0.5) {
+            m_lastEmittedBufferedPosition = buf;
+            emit bufferedPositionChanged();
+        }
     } else if (name == "pause" && prop->format == MPV_FORMAT_FLAG) {
         m_mpvPaused = (*static_cast<int *>(prop->data)) != 0;
         updatePlaybackState();

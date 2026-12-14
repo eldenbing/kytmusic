@@ -225,6 +225,8 @@ Rectangle {
                 RoundedImage {
                     anchors.fill: parent
                     radius: Theme.radiusCard
+                    maxDecodeSize: 128
+                    forceShader: true
                     source: playbackController.hasTrack
                             ? appController.artworkUrlFor(playbackController.currentTrack.thumbnailUrl || "")
                             : ""

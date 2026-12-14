@@ -132,6 +132,7 @@ Item {
             Layout.minimumHeight: Theme.trackThumbSize
             Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusControl
+            maxDecodeSize: 96
             placeholderColor: Theme.bgElevated
             source: root.trackData.imageSource
                     || (root.trackData.thumbnailUrl ? appController.artworkUrlFor(root.trackData.thumbnailUrl) : "")

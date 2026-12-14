@@ -225,6 +225,20 @@ private slots:
         QVERIFY(restoredTier1.contains(QStringLiteral("--cookies")));
     }
 
+    void testBuildArgsOptimizationFlags()
+    {
+        AuthManager auth;
+        StreamResolver resolver(&auth);
+        for (int tier = 0; tier <= 2; ++tier) {
+            const QStringList args = resolver.buildYtDlpArgs(QStringLiteral("fHI8X4OXluQ"), tier);
+            QVERIFY(args.contains(QStringLiteral("--no-cache-dir")));
+            const int timeoutIdx = args.indexOf(QStringLiteral("--socket-timeout"));
+            QVERIFY(timeoutIdx >= 0);
+            QVERIFY(timeoutIdx + 1 < args.size());
+            QCOMPARE(args.at(timeoutIdx + 1), QStringLiteral("10"));
+        }
+    }
+
     void testParsesTopicDescriptionCreditsFromYtDlpJson()
     {
         const QByteArray json =

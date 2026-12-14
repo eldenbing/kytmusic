@@ -93,6 +93,17 @@ void mergeCreditsFallback(CreditsData &credits, const TrackItem &track, const Cr
     }
 }
 
+void insertCappedCredits(QHash<QString, CreditsData> &cache, const QString &videoId, const CreditsData &credits)
+{
+    if (videoId.isEmpty() || credits.isEmpty()) {
+        return;
+    }
+    if (cache.size() >= 100 && !cache.contains(videoId)) {
+        cache.clear();
+    }
+    cache.insert(videoId, credits);
+}
+
 } // namespace
 
 PlaybackController::PlaybackController(QueueManager *queue,
@@ -140,7 +151,6 @@ PlaybackController::PlaybackController(QueueManager *queue,
             m_ytm->reportWatchtime(m_activeVideoId, m_activeCpn, m_mpv->position());
         }
     });
-    m_watchtimeTimer.start();
 
     m_persistPosTimer.setInterval(10000);
     connect(&m_persistPosTimer, &QTimer::timeout, this, [this]() {
@@ -148,9 +158,32 @@ PlaybackController::PlaybackController(QueueManager *queue,
             m_queue->saveState(m_mpv->position());
         }
     });
-    m_persistPosTimer.start();
+
+    connect(m_mpv, &MpvController::playbackStateChanged, this, [this]() {
+        const bool playing = m_mpv && m_mpv->isPlaying();
+        if (playing) {
+            if (!m_watchtimeTimer.isActive()) {
+                m_watchtimeTimer.start();
+            }
+            if (!m_persistPosTimer.isActive()) {
+                m_persistPosTimer.start();
+            }
+        } else {
+            const bool wasPersisting = m_persistPosTimer.isActive();
+            m_watchtimeTimer.stop();
+            m_persistPosTimer.stop();
+            if (wasPersisting && !isAnonymous() && m_queue && m_mpv
+                && m_mpv->playbackState() == MpvController::PlaybackState::Paused) {
+                m_queue->saveState(m_mpv->position());
+            }
+        }
+    });
 
     m_availabilityTimer.setSingleShot(true);
+
+    m_prefetchTimer.setSingleShot(true);
+    m_prefetchTimer.setInterval(1200);
+    connect(&m_prefetchTimer, &QTimer::timeout, this, &PlaybackController::prefetchUpcoming);
 }
 
 bool PlaybackController::isAnonymous() const
@@ -185,8 +218,8 @@ void PlaybackController::restoreSession()
     const TrackItem track = m_queue->currentTrack();
     if (track.isValid()) {
         m_pendingStartPosition = savedPos;
+        m_nextMetaFetchedForCurrent = false;
         updateArtworkForTrack(track);
-        fetchNextMetadataForTrack(track);
     }
 }
 
@@ -303,11 +336,13 @@ void PlaybackController::onCurrentTrackChanged()
 {
     emit currentTrackChanged();
     m_availabilityTimer.stop();
+    m_prefetchTimer.stop();
     const TrackItem track = currentTrack();
     if (!track.isValid()) {
         ++m_loadGeneration;
         m_activeVideoId.clear();
         m_currentResolveTier = 0;
+        m_nextMetaFetchedForCurrent = false;
         m_mpv->stop();
         m_lyrics = LyricsData{};
         m_lyricsSearching = false;
@@ -326,6 +361,7 @@ void PlaybackController::onCurrentTrackChanged()
     if (m_restoringSession) {
         m_currentResolveTier = 0;
         m_activeVideoId = track.videoId;
+        m_nextMetaFetchedForCurrent = false;
         clearError();
         return;
     }
@@ -356,6 +392,7 @@ void PlaybackController::onCurrentTrackChanged()
 
     updateArtworkForTrack(effectiveTrack);
     resolveAndLoad(effectiveTrack, startPos, 0);
+    m_nextMetaFetchedForCurrent = true;
     fetchNextMetadataForTrack(effectiveTrack);
     if ((!effectiveTrack.isExplicit && KytMusicSettings::self()->preferExplicitAudio())
         || effectiveTrack.isVideo
@@ -397,6 +434,7 @@ void PlaybackController::onPlayRequestedWhenStopped()
     m_pendingStartPosition = 0.0;
 
     resolveAndLoad(effectiveTrack, startPos, 0);
+    ensureCurrentTrackMetadataLoaded();
     if ((!effectiveTrack.isExplicit && KytMusicSettings::self()->preferExplicitAudio())
         || effectiveTrack.isVideo
         || InnertubeParser::isVideoThumbnailUrl(effectiveTrack.thumbnailUrl)) {
@@ -416,6 +454,7 @@ void PlaybackController::onPlayRequestedWhenStopped()
 void PlaybackController::resolveAndLoad(const TrackItem &track, double resumePositionSeconds, int startTier)
 {
     m_availabilityTimer.stop();
+    m_prefetchTimer.stop();
     const quint64 gen = ++m_loadGeneration;
 
     m_resolving = true;
@@ -426,7 +465,7 @@ void PlaybackController::resolveAndLoad(const TrackItem &track, double resumePos
     m_resolver->resolve(targetId,
                         [this, gen, targetId, track, resumePositionSeconds](const ResolvedStream &stream, const QString &err) {
                             if (!stream.credits.isEmpty()) {
-                                m_streamCreditsCache.insert(targetId, stream.credits);
+                                insertCappedCredits(m_streamCreditsCache, targetId, stream.credits);
                             }
                             if (gen != m_loadGeneration || m_activeVideoId != targetId) {
                                 return;
@@ -445,7 +484,7 @@ void PlaybackController::resolveAndLoad(const TrackItem &track, double resumePos
                                 }
                                 if (!merged.isEmpty()) {
                                     m_credits = merged;
-                                    m_creditsCache.insert(targetId, merged);
+                                    insertCappedCredits(m_creditsCache, targetId, merged);
                                     emit creditsChanged();
                                 }
                             }
@@ -461,7 +500,7 @@ void PlaybackController::resolveAndLoad(const TrackItem &track, double resumePos
 
                             auto startStream = [this, track, stream, resumePositionSeconds]() {
                                 m_mpv->loadStream(stream, resumePositionSeconds);
-                                prefetchUpcoming();
+                                m_prefetchTimer.start();
                                 emit trackStartedNotification(track, m_currentArtworkPath);
                             };
 
@@ -488,8 +527,18 @@ void PlaybackController::resolveAndLoad(const TrackItem &track, double resumePos
 void PlaybackController::prefetchUpcoming()
 {
     const auto upcoming = m_queue->upcomingTracks(2);
-    if (!upcoming.isEmpty()) {
-        m_resolver->prefetch(upcoming.first().videoId);
+    if (upcoming.isEmpty()) {
+        return;
+    }
+    QStringList ids;
+    ids.reserve(upcoming.size());
+    for (const TrackItem &t : upcoming) {
+        if (!t.videoId.isEmpty()) {
+            ids.append(t.videoId);
+        }
+    }
+    if (!ids.isEmpty()) {
+        m_resolver->prefetchQueue(ids);
     }
 }
 
@@ -679,12 +728,26 @@ void PlaybackController::searchLyricsManually(const QString &title, const QStrin
                               });
 }
 
+void PlaybackController::ensureCurrentTrackMetadataLoaded()
+{
+    if (m_nextMetaFetchedForCurrent) {
+        return;
+    }
+    const TrackItem track = currentTrack();
+    if (!track.isValid()) {
+        return;
+    }
+    m_nextMetaFetchedForCurrent = true;
+    fetchNextMetadataForTrack(track);
+}
+
 void PlaybackController::ensureCreditsLoaded()
 {
     const TrackItem track = currentTrack();
     if (!track.isValid()) {
         return;
     }
+    ensureCurrentTrackMetadataLoaded();
     if (m_creditsCache.contains(track.videoId)) {
         m_credits = m_creditsCache.value(track.videoId);
         m_creditsLoading = false;
@@ -730,7 +793,7 @@ void PlaybackController::loadCreditsForTrack(const TrackItem &track)
 
         self->m_credits = merged;
         if (!merged.isEmpty() && (!ytmCredits.isEmpty() || !streamCredits.isEmpty() || !self->m_resolving)) {
-            self->m_creditsCache.insert(targetId, merged);
+            insertCappedCredits(self->m_creditsCache, targetId, merged);
         }
         emit self->creditsChanged();
     });
@@ -747,7 +810,7 @@ void PlaybackController::updateArtworkForTrack(const TrackItem &track)
     }
 
     const QString origUrl = track.thumbnailUrl;
-    const QString fetchUrl = ArtworkCache::upgradeArtworkUrl(origUrl, 1200);
+    const QString fetchUrl = ArtworkCache::upgradeArtworkUrl(origUrl, 800);
     m_artwork->fetchArtwork(fetchUrl, [this, origUrl](const QImage &, const QString &localPath, const QColor &dominant) {
         if (currentTrack().thumbnailUrl != origUrl) {
             return;

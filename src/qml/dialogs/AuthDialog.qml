@@ -185,7 +185,8 @@ Kirigami.Dialog {
             spacing: Kirigami.Units.smallSpacing
 
             Controls.BusyIndicator {
-                running: authManager.busy
+                visible: authManager.busy
+                running: visible && root.opened
                 Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                 Layout.preferredHeight: Kirigami.Units.iconSizes.medium
             }

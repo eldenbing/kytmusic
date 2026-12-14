@@ -26,6 +26,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QIcon>
+#include <QPixmapCache>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -38,6 +39,7 @@ int main(int argc, char *argv[])
     QQuickWindow::setDefaultAlphaBuffer(true);
 
     QApplication app(argc, argv);
+    QPixmapCache::setCacheLimit(12288);
 
     // libmpv requires C numeric locale for floating-point option/filter parsing
     std::setlocale(LC_NUMERIC, "C");

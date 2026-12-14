@@ -63,7 +63,7 @@ Kirigami.Dialog {
             Controls.BusyIndicator {
                 anchors.centerIn: parent
                 visible: appController.trackVersionsLoading
-                running: visible
+                running: visible && root.opened
             }
 
             Kirigami.PlaceholderMessage {
@@ -119,6 +119,7 @@ Kirigami.Dialog {
                             Layout.minimumHeight: Theme.px(42)
                             Layout.alignment: Qt.AlignVCenter
                             radius: Theme.radiusControl
+                            maxDecodeSize: 96
                             source: verRow.modelData.imageSource || ""
                             fallbackIcon: "media-optical"
                             fallbackIconSize: Theme.iconLg
