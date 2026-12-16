@@ -87,6 +87,14 @@ bool CacheDatabase::initialize()
         "target_json TEXT NOT NULL, "
         "is_manual INTEGER NOT NULL DEFAULT 0, "
         "updated_at INTEGER NOT NULL)"));
+    q.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS pinned_playlists ("
+        "browse_id TEXT PRIMARY KEY, "
+        "playlist_id TEXT NOT NULL, "
+        "title TEXT NOT NULL, "
+        "subtitle TEXT NOT NULL, "
+        "thumbnail_url TEXT NOT NULL, "
+        "pinned_at INTEGER NOT NULL)"));
 
     m_initialized = true;
     return true;
@@ -392,6 +400,73 @@ void CacheDatabase::clearTrackVersionOverrides(bool autoOnly)
     } else {
         q.exec(QStringLiteral("DELETE FROM track_version_overrides"));
     }
+}
+
+bool CacheDatabase::pinPlaylist(const PinnedPlaylist &playlist)
+{
+    if (!isOpen() || playlist.browseId.trimmed().isEmpty()) {
+        return false;
+    }
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral(
+        "INSERT OR REPLACE INTO pinned_playlists(browse_id, playlist_id, title, subtitle, thumbnail_url, pinned_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)"));
+    q.addBindValue(playlist.browseId.trimmed());
+    q.addBindValue(playlist.playlistId.trimmed());
+    q.addBindValue(playlist.title.trimmed());
+    q.addBindValue(playlist.subtitle.trimmed());
+    q.addBindValue(playlist.thumbnailUrl.trimmed());
+    q.addBindValue(playlist.pinnedAt > 0 ? playlist.pinnedAt : QDateTime::currentSecsSinceEpoch());
+    return q.exec();
+}
+
+bool CacheDatabase::unpinPlaylist(const QString &browseId)
+{
+    if (!isOpen() || browseId.trimmed().isEmpty()) {
+        return false;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral("DELETE FROM pinned_playlists WHERE browse_id = ?"));
+    q.addBindValue(browseId.trimmed());
+    return q.exec();
+}
+
+QList<PinnedPlaylist> CacheDatabase::pinnedPlaylists() const
+{
+    QList<PinnedPlaylist> out;
+    if (!isOpen()) {
+        return out;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    if (q.exec(QStringLiteral(
+            "SELECT browse_id, playlist_id, title, subtitle, thumbnail_url, pinned_at "
+            "FROM pinned_playlists ORDER BY pinned_at DESC"))) {
+        while (q.next()) {
+            PinnedPlaylist p;
+            p.browseId = q.value(0).toString();
+            p.playlistId = q.value(1).toString();
+            p.title = q.value(2).toString();
+            p.subtitle = q.value(3).toString();
+            p.thumbnailUrl = q.value(4).toString();
+            p.pinnedAt = q.value(5).toLongLong();
+            if (!p.browseId.isEmpty()) {
+                out.append(std::move(p));
+            }
+        }
+    }
+    return out;
+}
+
+bool CacheDatabase::isPlaylistPinned(const QString &browseId) const
+{
+    if (!isOpen() || browseId.trimmed().isEmpty()) {
+        return false;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral("SELECT 1 FROM pinned_playlists WHERE browse_id = ? LIMIT 1"));
+    q.addBindValue(browseId.trimmed());
+    return q.exec() && q.next();
 }
 
 } // namespace KytMusic

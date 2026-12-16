@@ -40,6 +40,7 @@ class AppController : public QObject
     Q_PROPERTY(KytMusic::ShelfListModel *relatedModel READ relatedModel CONSTANT)
     Q_PROPERTY(KytMusic::QueueModel *queueModel READ queueModel CONSTANT)
     Q_PROPERTY(KytMusic::LyricsModel *lyricsModel READ lyricsModel CONSTANT)
+    Q_PROPERTY(KytMusic::TrackListModel *discoverHistoryModel READ discoverHistoryModel CONSTANT)
 
     // Home state
     Q_PROPERTY(QVariantList homeChips READ homeChips NOTIFY homeStateChanged)
@@ -56,6 +57,8 @@ class AppController : public QObject
     Q_PROPERTY(bool searchLoading READ searchLoading NOTIFY searchStateChanged)
     Q_PROPERTY(QString searchError READ searchError NOTIFY searchStateChanged)
     Q_PROPERTY(bool hasMoreSearch READ hasMoreSearch NOTIFY searchStateChanged)
+    Q_PROPERTY(QString lastSearchQuery READ lastSearchQuery NOTIFY searchStateChanged)
+    Q_PROPERTY(QString lastSearchParams READ lastSearchParams NOTIFY searchStateChanged)
 
     // Library state
     Q_PROPERTY(bool libraryLoading READ libraryLoading NOTIFY libraryStateChanged)
@@ -63,6 +66,13 @@ class AppController : public QObject
     Q_PROPERTY(int activeLibraryTab READ activeLibraryTab NOTIFY libraryStateChanged)
     Q_PROPERTY(bool hasMoreLibrary READ hasMoreLibrary NOTIFY libraryStateChanged)
     Q_PROPERTY(QVariantList userPlaylists READ userPlaylists NOTIFY userPlaylistsChanged)
+    Q_PROPERTY(QVariantList pinnedPlaylists READ pinnedPlaylists NOTIFY pinnedPlaylistsChanged)
+
+    // Discover state
+    Q_PROPERTY(bool discoverLoading READ discoverLoading NOTIFY discoverStateChanged)
+    Q_PROPERTY(QString discoverActiveMode READ discoverActiveMode NOTIFY discoverStateChanged)
+    Q_PROPERTY(QString discoverStatus READ discoverStatus NOTIFY discoverStateChanged)
+    Q_PROPERTY(QString discoverError READ discoverError NOTIFY discoverStateChanged)
 
     // Detail state
     Q_PROPERTY(QVariantMap detailHeader READ detailHeader NOTIFY detailStateChanged)
@@ -107,6 +117,7 @@ public:
     ShelfListModel *relatedModel() const { return m_relatedModel; }
     QueueModel *queueModel() const { return m_queueModel; }
     LyricsModel *lyricsModel() const { return m_lyricsModel; }
+    TrackListModel *discoverHistoryModel() const { return m_discoverHistoryModel; }
 
     QVariantList homeChips() const { return m_homeChips; }
     bool homeLoading() const { return m_homeLoading; }
@@ -121,12 +132,20 @@ public:
     bool searchLoading() const { return m_searchLoading; }
     QString searchError() const { return m_searchError; }
     bool hasMoreSearch() const { return !m_searchContinuation.isEmpty(); }
+    QString lastSearchQuery() const { return m_lastSearchQuery; }
+    QString lastSearchParams() const { return m_lastSearchParams; }
 
     bool libraryLoading() const { return m_libraryLoading; }
     QString libraryError() const { return m_libraryError; }
     int activeLibraryTab() const { return m_activeLibraryTab; }
     bool hasMoreLibrary() const { return !m_libraryContinuation.isEmpty(); }
     QVariantList userPlaylists() const { return m_userPlaylists; }
+    QVariantList pinnedPlaylists() const;
+
+    bool discoverLoading() const { return m_discoverLoading; }
+    QString discoverActiveMode() const { return m_discoverActiveMode; }
+    QString discoverStatus() const { return m_discoverStatus; }
+    QString discoverError() const { return m_discoverError; }
 
     QVariantMap detailHeader() const { return m_detailHeader; }
     bool detailLoading() const { return m_detailLoading; }
@@ -148,6 +167,7 @@ public:
     Q_INVOKABLE void loadHome(const QString &params = QString());
     Q_INVOKABLE void loadMoreHome();
     Q_INVOKABLE void requestSearchSuggestions(const QString &query);
+    Q_INVOKABLE void clearSearchSuggestions();
     Q_INVOKABLE void performSearch(const QString &query, const QString &params = QString());
     Q_INVOKABLE void loadMoreSearch();
     Q_INVOKABLE void clearSearchHistory();
@@ -175,9 +195,22 @@ public:
                                             bool rememberOverride);
     Q_INVOKABLE void rateTrack(const QString &videoId, const QString &rating);
     Q_INVOKABLE void copyTrackLink(const QString &videoId);
+    Q_INVOKABLE void copyBrowseLink(const QString &browseId, const QString &playlistId = QString());
     Q_INVOKABLE void copyText(const QString &text, const QString &label = QString());
     Q_INVOKABLE QString artworkUrlFor(const QString &url) const;
     Q_INVOKABLE QString highResArtworkUrlFor(const QString &url) const;
+
+    // Pinned playlists & Library save
+    Q_INVOKABLE bool isPlaylistPinned(const QString &browseId) const;
+    Q_INVOKABLE void togglePinPlaylist(const QVariantMap &playlistMap);
+    Q_INVOKABLE void pinCurrentDetailPlaylist();
+    Q_INVOKABLE void unpinPlaylist(const QString &browseId);
+    Q_INVOKABLE void saveDetailPlaylistToLibrary();
+
+    // Discover / Random modes
+    Q_INVOKABLE void playPureRandomTrack();
+    Q_INVOKABLE void playSmartDiscoveryTrack();
+    Q_INVOKABLE void clearDiscoverHistory();
 
     // Playlist management
     Q_INVOKABLE void createPlaylist(const QString &title, const QString &description, const QString &privacy, const QString &initialVideoId = QString());
@@ -199,6 +232,8 @@ signals:
     void searchStateChanged();
     void libraryStateChanged();
     void userPlaylistsChanged();
+    void pinnedPlaylistsChanged();
+    void discoverStateChanged();
     void detailStateChanged();
     void relatedStateChanged();
     void trackVersionsChanged();
@@ -226,6 +261,15 @@ private:
     void enqueueVideoArtworkEnrichment(const QList<TrackItem> &tracks, quint64 generation);
     void enqueueVideoArtworkEnrichment(const QList<HomeShelf> &shelves, quint64 generation);
     void pumpVideoArtworkEnrichment();
+    void refreshPinnedPlaylists();
+    void registerKnownSavedTracks(const QList<TrackItem> &tracks);
+    void runPureRandomAttempt(quint64 reqId, int attemptsLeft);
+    void startSmartDiscoveryWithTaste(quint64 reqId);
+    void runSmartDiscoveryAttempt(quint64 reqId,
+                                  QList<TrackItem> remainingSeeds,
+                                  QSet<QString> knownIds,
+                                  QSet<QString> knownKeys,
+                                  int attemptsLeft);
 
     AuthManager *m_auth = nullptr;
     CacheDatabase *m_db = nullptr;
@@ -246,6 +290,7 @@ private:
     ShelfListModel *m_relatedModel = nullptr;
     QueueModel *m_queueModel = nullptr;
     LyricsModel *m_lyricsModel = nullptr;
+    TrackListModel *m_discoverHistoryModel = nullptr;
 
     QVariantList m_homeChips;
     QString m_homeParams;
@@ -255,6 +300,7 @@ private:
     quint64 m_homeReqId = 0;
 
     QVariantList m_searchSuggestions;
+    quint64 m_suggestReqId = 0;
     QVariantList m_searchFilters;
     QVariantMap m_searchTopResult;
     bool m_hasSearchTopResult = false;
@@ -277,6 +323,19 @@ private:
     quint64 m_libraryReqId = 0;
     quint64 m_shuffleFetchGen = 0;
     QVariantList m_userPlaylists;
+    QVariantList m_pinnedPlaylists;
+    QSet<QString> m_pinnedBrowseIds;
+
+    bool m_discoverLoading = false;
+    QString m_discoverActiveMode;
+    QString m_discoverStatus;
+    QString m_discoverError;
+    quint64 m_discoverReqId = 0;
+    QSet<QString> m_discoverSessionVideoIds;
+    QSet<QString> m_knownSavedVideoIds;
+    QSet<QString> m_knownSavedKeys;
+    QList<TrackItem> m_cachedLikedTracks;
+    bool m_likedSongsCached = false;
 
     BrowseDetailData m_currentDetail;
     QVariantMap m_detailHeader;

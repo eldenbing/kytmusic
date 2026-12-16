@@ -20,6 +20,15 @@ struct SavedQueueState {
     QString playlistId;
 };
 
+struct PinnedPlaylist {
+    QString browseId;
+    QString playlistId;
+    QString title;
+    QString subtitle;
+    QString thumbnailUrl;
+    qint64 pinnedAt = 0;
+};
+
 class CacheDatabase
 {
 public:
@@ -49,6 +58,11 @@ public:
     void saveTrackVersionOverride(const QString &sourceVideoId, const TrackItem &targetTrack, bool isManual);
     std::optional<TrackItem> trackVersionOverride(const QString &sourceVideoId, bool *isManualOut = nullptr) const;
     void clearTrackVersionOverrides(bool autoOnly = false);
+
+    bool pinPlaylist(const PinnedPlaylist &playlist);
+    bool unpinPlaylist(const QString &browseId);
+    QList<PinnedPlaylist> pinnedPlaylists() const;
+    bool isPlaylistPinned(const QString &browseId) const;
 
 private:
     QString m_dbPath;

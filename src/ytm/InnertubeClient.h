@@ -34,6 +34,7 @@ public:
     void fetchSearchSuggestions(const QString &query, SuggestionsCallback cb);
     void search(const QString &query, const QString &params, const QString &continuation, SearchCallback cb);
     void searchTrackVersions(const QString &query, const QString &params, TrackListCallback cb);
+    void searchTracksUnauthenticated(const QString &query, const QString &params, TrackListCallback cb);
     void fetchBrowse(const QString &browseId, const QString &params, const QString &continuation, BrowseCallback cb);
     void fetchNext(const QString &videoId,
                    const QString &playlistId,
@@ -81,12 +82,13 @@ private:
     void postInnertube(const QString &endpoint,
                        const QJsonObject &body,
                        const QString &continuation,
-                       JsonCallback cb);
+                       JsonCallback cb,
+                       bool unauthenticated = false);
     void fetchLrcLib(const TrackItem &track,
                      LyricsData fallbackLyrics,
                      bool collectAll,
                      LyricsCallback cb);
-    QJsonObject buildContext() const;
+    QJsonObject buildContext(bool unauthenticated = false) const;
 
     friend class TestLyricsParser;
 

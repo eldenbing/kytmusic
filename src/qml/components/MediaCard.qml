@@ -12,6 +12,12 @@ Controls.ItemDelegate {
 
     readonly property bool isArtist: itemData.kind === "artist"
     readonly property bool isMood: itemData.kind === "mood"
+    readonly property bool isPlaylistCard: itemData.kind === "playlist"
+                                           || ((itemData.browseId || "").startsWith("VL"))
+                                           || ((itemData.playlistId || "").length > 0
+                                               && itemData.kind !== "track"
+                                               && itemData.kind !== "album"
+                                               && itemData.kind !== "artist")
 
     implicitWidth: Theme.cardWidth
     implicitHeight: isMood ? Theme.moodCardHeight : Theme.cardHeight
@@ -23,6 +29,57 @@ Controls.ItemDelegate {
     background: Item {}
 
     onClicked: root.clickedItem(root.itemData)
+
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: {
+            if (!root.isMood && ((root.itemData.browseId || "").length > 0 || (root.itemData.videoId || "").length > 0)) {
+                cardMenuLoader.active = true
+                if (cardMenuLoader.item) {
+                    cardMenuLoader.item.popup()
+                }
+            }
+        }
+    }
+
+    Loader {
+        id: cardMenuLoader
+        active: false
+        sourceComponent: Controls.Menu {
+            readonly property string cardBrowseId: root.itemData.browseId || ""
+            readonly property string cardPlaylistId: root.itemData.playlistId || ""
+            readonly property bool pinned: (appController.pinnedPlaylists.length >= 0)
+                                           && appController.isPlaylistPinned(cardBrowseId.length > 0
+                                                                             ? cardBrowseId
+                                                                             : (cardPlaylistId.length > 0 ? ("VL" + cardPlaylistId) : ""))
+
+            Controls.MenuItem {
+                text: root.itemData.kind === "track" ? i18n("Play") : i18n("Open")
+                icon.name: root.itemData.kind === "track" ? "media-playback-start" : "document-open"
+                onTriggered: root.clickedItem(root.itemData)
+            }
+
+            Controls.MenuItem {
+                visible: root.isPlaylistCard && !authManager.anonymousMode
+                height: visible ? implicitHeight : 0
+                text: pinned ? i18n("Unpin from Sidebar") : i18n("Pin to Sidebar")
+                icon.name: pinned ? "window-unpin" : "pin"
+                onTriggered: appController.togglePinPlaylist(root.itemData)
+            }
+
+            Controls.MenuItem {
+                text: i18n("Copy Link")
+                icon.name: "edit-copy"
+                onTriggered: {
+                    if (root.itemData.kind === "track" && (root.itemData.videoId || "").length > 0) {
+                        appController.copyTrackLink(root.itemData.videoId)
+                    } else {
+                        appController.copyBrowseLink(cardBrowseId, cardPlaylistId)
+                    }
+                }
+            }
+        }
+    }
 
     contentItem: Item {
         // Mood / Genre Card

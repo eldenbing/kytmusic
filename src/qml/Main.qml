@@ -123,6 +123,7 @@ Kirigami.ApplicationWindow {
         case 6: return i18n("History")
         case 7: return i18n("Uploads")
         case 8: return i18n("Settings")
+        case 9: return i18n("Discover")
         default: return i18n("KytMusic")
         }
     }
@@ -299,6 +300,23 @@ Kirigami.ApplicationWindow {
         case 8:
             pageStack.push(settingsPageComponent)
             break
+        case 9:
+            pageStack.push(discoverPageComponent)
+            break
+        }
+    }
+
+    function openSearchAndFocus() {
+        nowPlayingOpen = false
+        if (currentNavIndex === 1 && pageStack.currentItem && pageStack.currentItem.objectName === "searchPage") {
+            if (typeof pageStack.currentItem.focusSearchInput === "function") {
+                pageStack.currentItem.focusSearchInput()
+            }
+            return
+        }
+        navigateToSection(1)
+        if (pageStack.currentItem && typeof pageStack.currentItem.focusSearchInput === "function") {
+            Qt.callLater(pageStack.currentItem.focusSearchInput)
         }
     }
 
@@ -478,7 +496,8 @@ Kirigami.ApplicationWindow {
                         Repeater {
                             model: [
                                 { idx: 0, label: i18n("Home"), icon: "go-home" },
-                                { idx: 1, label: i18n("Search"), icon: "edit-find" }
+                                { idx: 1, label: i18n("Search"), icon: "edit-find" },
+                                { idx: 9, label: i18n("Discover"), icon: "compass" }
                             ]
                             delegate: SidebarNavItem {
                                 required property var modelData
@@ -530,80 +549,213 @@ Kirigami.ApplicationWindow {
                         }
                     }
 
-                    Item {
-                        visible: !root.navCollapsed && authManager.signedIn && appController.userPlaylists.length > 0
-                        Layout.preferredHeight: 14
-                    }
-
-                    Controls.Label {
-                        visible: !root.navCollapsed && authManager.signedIn && appController.userPlaylists.length > 0
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 20
-                        Layout.rightMargin: 12
-                        Layout.bottomMargin: 6
-                        text: i18n("YOUR PLAYLISTS")
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontXs
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 0.9
-                    }
-
-                    ListView {
-                        visible: !root.navCollapsed && authManager.signedIn && appController.userPlaylists.length > 0
+                    Flickable {
+                        id: sidebarPlaylistsFlick
+                        readonly property bool showPinned: !authManager.anonymousMode && appController.pinnedPlaylists.length > 0
+                        readonly property bool showOwned: authManager.signedIn && appController.userPlaylists.length > 0
+                        visible: !root.navCollapsed && (showPinned || showOwned)
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.leftMargin: 8
-                        Layout.rightMargin: 8
+                        Layout.topMargin: 12
                         clip: true
-                        spacing: 2
-                        model: appController.userPlaylists
+                        contentWidth: width
+                        contentHeight: sidebarPlaylistsCol.implicitHeight
+                        boundsBehavior: Flickable.StopAtBounds
 
-                        delegate: Item {
-                            required property var modelData
-                            width: ListView.view ? ListView.view.width : Theme.px(196)
-                            height: Theme.px(32)
+                        ColumnLayout {
+                            id: sidebarPlaylistsCol
+                            width: sidebarPlaylistsFlick.width
+                            spacing: 2
 
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: Theme.radiusCard
-                                color: plMouse.containsMouse ? Theme.hoverOverlay : "transparent"
-                                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                            Controls.Label {
+                                visible: sidebarPlaylistsFlick.showPinned
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 20
+                                Layout.rightMargin: 12
+                                Layout.bottomMargin: 4
+                                text: i18n("PINNED PLAYLISTS")
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontXs
+                                font.weight: Font.DemiBold
+                                font.letterSpacing: 0.9
                             }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: Theme.px(10)
-                                anchors.rightMargin: Theme.px(10)
-                                spacing: Theme.px(8)
-
-                                Kirigami.Icon {
-                                    source: "view-media-playlist"
-                                    Layout.preferredWidth: Theme.px(15)
-                                    Layout.preferredHeight: Theme.px(15)
-                                    color: plMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
-                                }
-
-                                Controls.Label {
+                            Repeater {
+                                model: sidebarPlaylistsFlick.showPinned ? appController.pinnedPlaylists : []
+                                delegate: Item {
+                                    id: pinnedPlRow
+                                    required property var modelData
                                     Layout.fillWidth: true
-                                    text: modelData.title || ""
-                                    color: plMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
-                                    font.pixelSize: Theme.fontSm
-                                    elide: Text.ElideRight
+                                    Layout.leftMargin: 8
+                                    Layout.rightMargin: 8
+                                    implicitHeight: Theme.px(32)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusCard
+                                        color: pinnedMouse.containsMouse ? Theme.hoverOverlay : "transparent"
+                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: Theme.px(10)
+                                        anchors.rightMargin: Theme.px(10)
+                                        spacing: Theme.px(8)
+
+                                        Kirigami.Icon {
+                                            source: "pin"
+                                            Layout.preferredWidth: Theme.px(14)
+                                            Layout.preferredHeight: Theme.px(14)
+                                            color: pinnedMouse.containsMouse ? Theme.accent : Theme.withAlpha(Theme.accent, 0.85)
+                                        }
+
+                                        Controls.Label {
+                                            Layout.fillWidth: true
+                                            text: pinnedPlRow.modelData.title || ""
+                                            color: pinnedMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                            font.pixelSize: Theme.fontSm
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: pinnedMouse
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(mouse) {
+                                            if (mouse.button === Qt.RightButton) {
+                                                pinnedMenuLoader.active = true
+                                                if (pinnedMenuLoader.item) {
+                                                    pinnedMenuLoader.item.popup()
+                                                }
+                                            } else {
+                                                root.openBrowseDetail(pinnedPlRow.modelData.browseId || "", "")
+                                            }
+                                        }
+                                    }
+
+                                    Loader {
+                                        id: pinnedMenuLoader
+                                        active: false
+                                        sourceComponent: Controls.Menu {
+                                            Controls.MenuItem {
+                                                text: i18n("Open Playlist")
+                                                icon.name: "document-open"
+                                                onTriggered: root.openBrowseDetail(pinnedPlRow.modelData.browseId || "", "")
+                                            }
+                                            Controls.MenuItem {
+                                                text: i18n("Unpin from Sidebar")
+                                                icon.name: "window-unpin"
+                                                onTriggered: appController.unpinPlaylist(pinnedPlRow.modelData.browseId || "")
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
-                            MouseArea {
-                                id: plMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.openBrowseDetail(modelData.browseId, "")
+                            Item {
+                                visible: sidebarPlaylistsFlick.showPinned && sidebarPlaylistsFlick.showOwned
+                                Layout.preferredHeight: 10
+                            }
+
+                            Controls.Label {
+                                visible: sidebarPlaylistsFlick.showOwned
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 20
+                                Layout.rightMargin: 12
+                                Layout.bottomMargin: 4
+                                text: i18n("YOUR PLAYLISTS")
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontXs
+                                font.weight: Font.DemiBold
+                                font.letterSpacing: 0.9
+                            }
+
+                            Repeater {
+                                model: sidebarPlaylistsFlick.showOwned ? appController.userPlaylists : []
+                                delegate: Item {
+                                    id: ownedPlRow
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 8
+                                    Layout.rightMargin: 8
+                                    implicitHeight: Theme.px(32)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusCard
+                                        color: plMouse.containsMouse ? Theme.hoverOverlay : "transparent"
+                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: Theme.px(10)
+                                        anchors.rightMargin: Theme.px(10)
+                                        spacing: Theme.px(8)
+
+                                        Kirigami.Icon {
+                                            source: "view-media-playlist"
+                                            Layout.preferredWidth: Theme.px(15)
+                                            Layout.preferredHeight: Theme.px(15)
+                                            color: plMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                                        }
+
+                                        Controls.Label {
+                                            Layout.fillWidth: true
+                                            text: ownedPlRow.modelData.title || ""
+                                            color: plMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                            font.pixelSize: Theme.fontSm
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: plMouse
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(mouse) {
+                                            if (mouse.button === Qt.RightButton) {
+                                                ownedMenuLoader.active = true
+                                                if (ownedMenuLoader.item) {
+                                                    ownedMenuLoader.item.popup()
+                                                }
+                                            } else {
+                                                root.openBrowseDetail(ownedPlRow.modelData.browseId || "", "")
+                                            }
+                                        }
+                                    }
+
+                                    Loader {
+                                        id: ownedMenuLoader
+                                        active: false
+                                        sourceComponent: Controls.Menu {
+                                            readonly property bool pinned: (appController.pinnedPlaylists.length >= 0)
+                                                                           && appController.isPlaylistPinned(ownedPlRow.modelData.browseId || "")
+                                            Controls.MenuItem {
+                                                text: i18n("Open Playlist")
+                                                icon.name: "document-open"
+                                                onTriggered: root.openBrowseDetail(ownedPlRow.modelData.browseId || "", "")
+                                            }
+                                            Controls.MenuItem {
+                                                text: pinned ? i18n("Unpin from Sidebar") : i18n("Pin to Sidebar")
+                                                icon.name: pinned ? "window-unpin" : "pin"
+                                                onTriggered: appController.togglePinPlaylist(ownedPlRow.modelData)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
                     Item {
-                        visible: root.navCollapsed || !authManager.signedIn || appController.userPlaylists.length === 0
+                        visible: !sidebarPlaylistsFlick.visible
                         Layout.fillHeight: true
                     }
 
@@ -938,6 +1090,17 @@ Kirigami.ApplicationWindow {
         onActivated: root.navigateBack()
     }
 
+    Shortcut {
+        sequences: ["Ctrl+K", "Ctrl+F"]
+        context: Qt.WindowShortcut
+        enabled: !root.miniPlayerMode
+                 && !authDialog.opened
+                 && !equalizerDialog.opened
+                 && !playlistPickerDialog.opened
+                 && !switchVersionDialog.opened
+        onActivated: root.openSearchAndFocus()
+    }
+
     // Edge & Corner Resize Handles (disabled when maximized/fullscreen or using system frame)
     Item {
         id: resizeHandles
@@ -1019,6 +1182,15 @@ Kirigami.ApplicationWindow {
         SettingsPage {
             onOpenAuthDialog: authDialog.open()
             onOpenEqualizer: equalizerDialog.open()
+        }
+    }
+
+    Component {
+        id: discoverPageComponent
+        DiscoverPage {
+            onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
+            onAddTrackToPlaylist: function(t) { root.openPlaylistPicker(t) }
+            onSwitchVersion: function(t) { root.openSwitchVersion(t) }
         }
     }
 

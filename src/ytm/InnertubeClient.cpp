@@ -216,20 +216,23 @@ QString InnertubeClient::songsSearchParams()
     return QStringLiteral("EgWKAQIIAWoMEAMQBBAJEAoQBRAV");
 }
 
-QJsonObject InnertubeClient::buildContext() const
+QJsonObject InnertubeClient::buildContext(bool unauthenticated) const
 {
-    const QLocale loc;
-    QString lang = loc.bcp47Name().section(QLatin1Char('-'), 0, 0);
-    if (lang.isEmpty()) {
-        lang = QStringLiteral("en");
-    }
+    QString lang = QStringLiteral("en");
     QString region = QStringLiteral("US");
-    const QStringList parts = loc.name().split(QLatin1Char('_'));
-    if (parts.size() >= 2 && parts.at(1).size() == 2) {
-        region = parts.at(1).toUpper();
+    if (!unauthenticated) {
+        const QLocale loc;
+        const QString bcpLang = loc.bcp47Name().section(QLatin1Char('-'), 0, 0);
+        if (!bcpLang.isEmpty()) {
+            lang = bcpLang;
+        }
+        const QStringList parts = loc.name().split(QLatin1Char('_'));
+        if (parts.size() >= 2 && parts.at(1).size() == 2) {
+            region = parts.at(1).toUpper();
+        }
     }
 
-    const QString activeClientVersion = (m_auth && !m_auth->clientVersion().isEmpty())
+    const QString activeClientVersion = (!unauthenticated && m_auth && !m_auth->clientVersion().isEmpty())
                                             ? m_auth->clientVersion()
                                             : QString::fromLatin1(kFallbackClientVersion);
 
@@ -239,7 +242,7 @@ QJsonObject InnertubeClient::buildContext() const
         {QStringLiteral("hl"), lang},
         {QStringLiteral("gl"), region},
     };
-    if (m_auth && !m_auth->visitorData().isEmpty()) {
+    if (!unauthenticated && m_auth && !m_auth->visitorData().isEmpty()) {
         client.insert(QStringLiteral("visitorData"), m_auth->visitorData());
     }
 
@@ -247,7 +250,7 @@ QJsonObject InnertubeClient::buildContext() const
         {QStringLiteral("client"), client},
     };
 
-    if (m_auth && !m_auth->activePageId().isEmpty()) {
+    if (!unauthenticated && m_auth && !m_auth->activePageId().isEmpty()) {
         context.insert(QStringLiteral("user"), QJsonObject{
                                                    {QStringLiteral("onBehalfOfUser"), m_auth->activePageId()},
                                                });
@@ -258,7 +261,8 @@ QJsonObject InnertubeClient::buildContext() const
 void InnertubeClient::postInnertube(const QString &endpoint,
                                     const QJsonObject &body,
                                     const QString &continuation,
-                                    JsonCallback cb)
+                                    JsonCallback cb,
+                                    bool unauthenticated)
 {
     QUrl url(QStringLiteral("https://music.youtube.com/youtubei/v1/%1").arg(endpoint));
     QUrlQuery query;
@@ -269,7 +273,7 @@ void InnertubeClient::postInnertube(const QString &endpoint,
     }
     url.setQuery(query);
 
-    const QString activeClientVersion = (m_auth && !m_auth->clientVersion().isEmpty())
+    const QString activeClientVersion = (!unauthenticated && m_auth && !m_auth->clientVersion().isEmpty())
                                             ? m_auth->clientVersion()
                                             : QString::fromLatin1(kFallbackClientVersion);
 
@@ -282,7 +286,7 @@ void InnertubeClient::postInnertube(const QString &endpoint,
     req.setRawHeader("X-YouTube-Client-Name", "67");
     req.setRawHeader("X-YouTube-Client-Version", activeClientVersion.toUtf8());
 
-    const bool sentSignedIn = (m_auth && m_auth->isSignedIn());
+    const bool sentSignedIn = (!unauthenticated && m_auth && m_auth->isSignedIn());
     if (sentSignedIn) {
         const QString authHeader = m_auth->authorizationHeader(QString::fromLatin1(kOrigin));
         if (!authHeader.isEmpty()) {
@@ -300,7 +304,7 @@ void InnertubeClient::postInnertube(const QString &endpoint,
     }
 
     QJsonObject payload = body;
-    payload.insert(QStringLiteral("context"), buildContext());
+    payload.insert(QStringLiteral("context"), buildContext(unauthenticated));
 
     QNetworkReply *reply = m_nam->post(req, QJsonDocument(payload).toJson(QJsonDocument::Compact));
     connect(reply, &QNetworkReply::finished, this, [this, reply, sentSignedIn, cb = std::move(cb)]() {
@@ -399,6 +403,28 @@ void InnertubeClient::searchTrackVersions(const QString &queryText,
         }
         cb(InnertubeParser::parseSearchAllTracks(root), QString());
     });
+}
+
+void InnertubeClient::searchTracksUnauthenticated(const QString &queryText,
+                                                  const QString &params,
+                                                  TrackListCallback cb)
+{
+    QJsonObject body;
+    body.insert(QStringLiteral("query"), queryText);
+    if (!params.isEmpty()) {
+        body.insert(QStringLiteral("params"), params);
+    }
+    postInnertube(QStringLiteral("search"),
+                  body,
+                  QString(),
+                  [cb = std::move(cb)](const QJsonObject &root, const QString &err) {
+                      if (!err.isEmpty()) {
+                          cb({}, err);
+                          return;
+                      }
+                      cb(InnertubeParser::parseSearchAllTracks(root), QString());
+                  },
+                  /*unauthenticated=*/true);
 }
 
 void InnertubeClient::fetchBrowse(const QString &browseId,

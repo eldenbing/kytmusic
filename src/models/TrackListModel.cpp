@@ -116,6 +116,31 @@ void TrackListModel::appendTracks(const QList<TrackItem> &tracks)
     emit countChanged();
 }
 
+void TrackListModel::prependTrack(const TrackItem &track, int maxItems)
+{
+    if (!track.isValid()) {
+        return;
+    }
+    for (int i = m_tracks.size() - 1; i >= 0; --i) {
+        if (m_tracks.at(i).videoId == track.videoId) {
+            beginRemoveRows(QModelIndex(), i, i);
+            m_tracks.removeAt(i);
+            endRemoveRows();
+        }
+    }
+    beginInsertRows(QModelIndex(), 0, 0);
+    m_tracks.prepend(track);
+    endInsertRows();
+    if (maxItems > 0 && m_tracks.size() > maxItems) {
+        beginRemoveRows(QModelIndex(), maxItems, m_tracks.size() - 1);
+        while (m_tracks.size() > maxItems) {
+            m_tracks.removeLast();
+        }
+        endRemoveRows();
+    }
+    emit countChanged();
+}
+
 void TrackListModel::clear()
 {
     if (m_tracks.isEmpty()) {

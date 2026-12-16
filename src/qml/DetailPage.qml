@@ -334,6 +334,30 @@ Kirigami.ScrollablePage {
                                 }
 
                                 HeroActionButton {
+                                    readonly property bool isPlaylistPage: appController.detailHeader.isPlaylist === true
+                                                                         || ((appController.detailHeader.browseId || "").startsWith("VL"))
+                                    readonly property bool isPinned: (appController.pinnedPlaylists.length >= 0)
+                                                                     && appController.isPlaylistPinned(appController.detailHeader.browseId || "")
+                                    visible: isPlaylistPage && !authManager.anonymousMode
+                                    iconName: isPinned ? "window-unpin" : "pin"
+                                    text: isPinned ? i18n("Pinned") : i18n("Pin to Sidebar")
+                                    onClicked: appController.pinCurrentDetailPlaylist()
+                                }
+
+                                HeroActionButton {
+                                    readonly property bool isPlaylistPage: appController.detailHeader.isPlaylist === true
+                                                                         || ((appController.detailHeader.browseId || "").startsWith("VL"))
+                                    visible: isPlaylistPage
+                                             && authManager.signedIn
+                                             && !authManager.anonymousMode
+                                             && appController.detailHeader.isInLibrary !== true
+                                             && appController.detailTracksModel.count > 0
+                                    iconName: "list-add"
+                                    text: i18n("Save to Library")
+                                    onClicked: appController.saveDetailPlaylistToLibrary()
+                                }
+
+                                HeroActionButton {
                                     visible: appController.detailHeader.isEditable === true && authManager.signedIn
                                     iconName: "edit-rename"
                                     text: i18n("Rename")

@@ -40,6 +40,7 @@ public:
 
     void setTracks(const QList<TrackItem> &tracks);
     void appendTracks(const QList<TrackItem> &tracks);
+    void prependTrack(const TrackItem &track, int maxItems = 100);
     void clear();
     void removeAt(int index);
     void updateLikeStatus(const QString &videoId, const QString &rating);

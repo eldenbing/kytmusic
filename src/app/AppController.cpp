@@ -12,6 +12,7 @@
 #include "player/PlaybackController.h"
 #include "player/QueueManager.h"
 #include "player/StreamResolver.h"
+#include "ytm/DiscoveryHelper.h"
 #include "ytm/InnertubeClient.h"
 #include "ytm/InnertubeParser.h"
 #include "ytm/LyricsParser.h"
@@ -20,6 +21,7 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <QPointer>
+#include <QRandomGenerator>
 #include <QSet>
 #include <QUrl>
 #include <QUrlQuery>
@@ -57,6 +59,7 @@ AppController::AppController(AuthManager *auth,
     , m_relatedModel(new ShelfListModel(this))
     , m_queueModel(new QueueModel(queue, this))
     , m_lyricsModel(new LyricsModel(playback, this))
+    , m_discoverHistoryModel(new TrackListModel(this))
 {
     connect(m_auth, &AuthManager::authStateChanged, this, [this]() {
         if (m_resolver) {
@@ -64,9 +67,14 @@ AppController::AppController(AuthManager *auth,
         }
         m_searchCache.clear();
         m_searchCacheOrder.clear();
+        m_knownSavedVideoIds.clear();
+        m_knownSavedKeys.clear();
+        m_cachedLikedTracks.clear();
+        m_likedSongsCached = false;
         resetArtworkEnrichmentQueue();
         m_artworkLookupAttempted.clear();
         emit searchHistoryChanged();
+        emit pinnedPlaylistsChanged();
         if (m_auth) {
             const bool anon = m_auth->isAnonymousMode();
             if (anon != m_lastAnonymousMode) {
@@ -107,6 +115,10 @@ AppController::AppController(AuthManager *auth,
         m_searchTracksModel->updateLikeStatus(videoId, rating);
         m_libraryTracksModel->updateLikeStatus(videoId, rating);
         m_detailTracksModel->updateLikeStatus(videoId, rating);
+        m_discoverHistoryModel->updateLikeStatus(videoId, rating);
+        if (rating == QLatin1String("LIKE") && !videoId.isEmpty()) {
+            m_knownSavedVideoIds.insert(videoId);
+        }
     });
     connect(m_playback, &PlaybackController::trackVersionResolved, this,
             [this](const QString &originalVideoId, const TrackItem &upgraded) {
@@ -120,6 +132,7 @@ AppController::AppController(AuthManager *auth,
 
 void AppController::startup()
 {
+    refreshPinnedPlaylists();
     m_playback->restoreSession();
     if (!m_auth || !m_auth->isInitializing()) {
         loadHome();
@@ -246,13 +259,15 @@ void AppController::loadMoreHome()
 
 void AppController::requestSearchSuggestions(const QString &query)
 {
-    if (query.trimmed().isEmpty()) {
+    const quint64 reqId = ++m_suggestReqId;
+    const QString trimmed = query.trimmed();
+    if (trimmed.isEmpty()) {
         m_searchSuggestions.clear();
         emit searchSuggestionsChanged();
         return;
     }
-    m_ytm->fetchSearchSuggestions(query, [this](const QList<SearchSuggestion> &list, const QString &err) {
-        if (!err.isEmpty()) {
+    m_ytm->fetchSearchSuggestions(trimmed, [this, reqId](const QList<SearchSuggestion> &list, const QString &err) {
+        if (reqId != m_suggestReqId || !err.isEmpty()) {
             return;
         }
         m_searchSuggestions.clear();
@@ -261,6 +276,15 @@ void AppController::requestSearchSuggestions(const QString &query)
         }
         emit searchSuggestionsChanged();
     });
+}
+
+void AppController::clearSearchSuggestions()
+{
+    ++m_suggestReqId;
+    if (!m_searchSuggestions.isEmpty()) {
+        m_searchSuggestions.clear();
+        emit searchSuggestionsChanged();
+    }
 }
 
 void AppController::applySearchResults(const SearchResultsData &data)
@@ -305,8 +329,7 @@ void AppController::performSearch(const QString &query, const QString &params)
     m_lastSearchParams = params;
     m_searchContinuation.clear();
     m_searchError.clear();
-    m_searchSuggestions.clear();
-    emit searchSuggestionsChanged();
+    clearSearchSuggestions();
 
     const QString cacheKey = clean.toLower() + QChar(0x1f) + params;
     if (m_searchCache.contains(cacheKey)) {
@@ -480,6 +503,13 @@ void AppController::loadLibraryTab(int tabIndex)
         QList<HomeShelf> shelves = data.shelves;
         applyCachedArtworkOverrides(tracks);
         applyCachedArtworkOverrides(shelves);
+        if (tabIndex == 0) {
+            m_cachedLikedTracks = tracks;
+            m_likedSongsCached = true;
+            registerKnownSavedTracks(tracks);
+        } else if (tabIndex == 4) {
+            registerKnownSavedTracks(tracks);
+        }
         m_libraryTracksModel->setTracks(tracks);
         m_libraryShelvesModel->setShelves(shelves);
         emit libraryStateChanged();
@@ -510,6 +540,12 @@ void AppController::loadMoreLibrary()
                                QList<HomeShelf> shelves = data.shelves;
                                applyCachedArtworkOverrides(tracks);
                                applyCachedArtworkOverrides(shelves);
+                               if (tabIndex == 0) {
+                                   m_cachedLikedTracks.append(tracks);
+                                   registerKnownSavedTracks(tracks);
+                               } else if (tabIndex == 4) {
+                                   registerKnownSavedTracks(tracks);
+                               }
                                m_libraryTracksModel->appendTracks(tracks);
                                m_libraryShelvesModel->appendShelves(shelves);
                                m_libraryContinuation = data.continuation;
@@ -615,6 +651,20 @@ void AppController::openDetailInternal(const QString &browseId, const QString &p
 
         const QString heroArtworkUrl = ArtworkCache::upgradeArtworkUrl(data.thumbnailUrl, 544);
 
+        bool inUserLibrary = data.isEditable;
+        if (!inUserLibrary && (data.isPlaylist || data.browseId.startsWith(QStringLiteral("VL")))) {
+            for (const QVariant &v : std::as_const(m_userPlaylists)) {
+                const QVariantMap pm = v.toMap();
+                const QString pBrowseId = pm.value(QStringLiteral("browseId")).toString();
+                const QString pRawId = pm.value(QStringLiteral("rawPlaylistId")).toString();
+                if ((!data.browseId.isEmpty() && pBrowseId == data.browseId)
+                    || (!data.playlistId.isEmpty() && pRawId == data.playlistId)) {
+                    inUserLibrary = true;
+                    break;
+                }
+            }
+        }
+
         m_detailLoading = false;
         m_currentDetail = data;
         m_detailContinuation = data.continuation;
@@ -633,6 +683,8 @@ void AppController::openDetailInternal(const QString &browseId, const QString &p
             {QStringLiteral("isPlaylist"), data.isPlaylist},
             {QStringLiteral("isExplicit"), resolvedExplicit},
             {QStringLiteral("isEditable"), data.isEditable},
+            {QStringLiteral("isInLibrary"), inUserLibrary},
+            {QStringLiteral("isPinned"), isPlaylistPinned(data.browseId)},
             {QStringLiteral("isSubscribed"), data.isSubscribed},
             {QStringLiteral("subscribeChannelId"), data.subscribeChannelId},
         };
@@ -640,6 +692,9 @@ void AppController::openDetailInternal(const QString &browseId, const QString &p
         QList<HomeShelf> shelves = data.shelves;
         applyCachedArtworkOverrides(tracks);
         applyCachedArtworkOverrides(shelves);
+        if (inUserLibrary || isPlaylistPinned(data.browseId)) {
+            registerKnownSavedTracks(tracks);
+        }
         m_detailTracksModel->setTracks(tracks);
         m_detailShelvesModel->setShelves(shelves);
         emit detailStateChanged();
@@ -1070,6 +1125,10 @@ void AppController::rateTrack(const QString &videoId, const QString &rating)
     m_searchTracksModel->updateLikeStatus(videoId, rating);
     m_libraryTracksModel->updateLikeStatus(videoId, rating);
     m_detailTracksModel->updateLikeStatus(videoId, rating);
+    m_discoverHistoryModel->updateLikeStatus(videoId, rating);
+    if (rating == QLatin1String("LIKE") && !videoId.isEmpty()) {
+        m_knownSavedVideoIds.insert(videoId);
+    }
 }
 
 void AppController::copyTrackLink(const QString &videoId)
@@ -1081,6 +1140,23 @@ void AppController::copyTrackLink(const QString &videoId)
     if (QClipboard *cb = QGuiApplication::clipboard()) {
         cb->setText(url);
         emit statusToastRequested(QStringLiteral("Copied YouTube Music link to clipboard"));
+    }
+}
+
+void AppController::copyBrowseLink(const QString &browseId, const QString &playlistId)
+{
+    QString pl = playlistId.trimmed();
+    if (pl.isEmpty() && browseId.startsWith(QStringLiteral("VL"))) {
+        pl = browseId.mid(2);
+    }
+    QString url;
+    if (!pl.isEmpty()) {
+        url = QStringLiteral("https://music.youtube.com/playlist?list=%1").arg(pl);
+    } else if (!browseId.trimmed().isEmpty()) {
+        url = QStringLiteral("https://music.youtube.com/browse/%1").arg(browseId.trimmed());
+    }
+    if (!url.isEmpty()) {
+        copyText(url, QStringLiteral("YouTube Music link"));
     }
 }
 
@@ -1271,6 +1347,7 @@ void AppController::applyResolvedArtworkToModels(const QString &videoId, const T
     m_searchTracksModel->updateTrackArtwork(videoId, upgraded);
     m_libraryTracksModel->updateTrackArtwork(videoId, upgraded);
     m_detailTracksModel->updateTrackArtwork(videoId, upgraded);
+    m_discoverHistoryModel->updateTrackArtwork(videoId, upgraded);
 
     m_homeModel->updateItemArtwork(videoId, upgraded.thumbnailUrl, upgraded.isVideo, upgraded.isExplicit);
     m_searchShelvesModel->updateItemArtwork(videoId, upgraded.thumbnailUrl, upgraded.isVideo, upgraded.isExplicit);
@@ -1463,6 +1540,463 @@ void AppController::pumpVideoArtworkEnrichment()
                                        self->pumpVideoArtworkEnrichment();
                                    });
     }
+}
+
+QVariantList AppController::pinnedPlaylists() const
+{
+    if (m_auth && m_auth->isAnonymousMode()) {
+        return {};
+    }
+    return m_pinnedPlaylists;
+}
+
+void AppController::refreshPinnedPlaylists()
+{
+    m_pinnedPlaylists.clear();
+    m_pinnedBrowseIds.clear();
+    if (m_db) {
+        const QList<PinnedPlaylist> list = m_db->pinnedPlaylists();
+        for (const auto &p : list) {
+            m_pinnedBrowseIds.insert(p.browseId);
+            QVariantMap m{
+                {QStringLiteral("browseId"), p.browseId},
+                {QStringLiteral("playlistId"), p.playlistId},
+                {QStringLiteral("title"), p.title},
+                {QStringLiteral("subtitle"), p.subtitle},
+                {QStringLiteral("thumbnailUrl"), p.thumbnailUrl},
+                {QStringLiteral("imageSource"), artworkUrlFor(p.thumbnailUrl)},
+            };
+            m_pinnedPlaylists.append(std::move(m));
+        }
+    }
+    emit pinnedPlaylistsChanged();
+}
+
+bool AppController::isPlaylistPinned(const QString &browseId) const
+{
+    if (m_auth && m_auth->isAnonymousMode()) {
+        return false;
+    }
+    const QString clean = browseId.trimmed();
+    return !clean.isEmpty() && m_pinnedBrowseIds.contains(clean);
+}
+
+void AppController::togglePinPlaylist(const QVariantMap &playlistMap)
+{
+    if (m_auth && m_auth->isAnonymousMode()) {
+        emit statusToastRequested(QStringLiteral("Exit Anonymous mode to pin playlists"));
+        return;
+    }
+    if (!m_db) {
+        return;
+    }
+    QString browseId = playlistMap.value(QStringLiteral("browseId")).toString().trimmed();
+    QString playlistId = playlistMap.value(QStringLiteral("playlistId")).toString().trimmed();
+    if (playlistId.isEmpty()) {
+        playlistId = playlistMap.value(QStringLiteral("rawPlaylistId")).toString().trimmed();
+    }
+    if (browseId.isEmpty() && !playlistId.isEmpty()) {
+        browseId = playlistId.startsWith(QStringLiteral("VL"))
+                       ? playlistId
+                       : QStringLiteral("VL") + playlistId;
+    }
+    if (playlistId.isEmpty() && browseId.startsWith(QStringLiteral("VL"))) {
+        playlistId = browseId.mid(2);
+    }
+    if (browseId.isEmpty()) {
+        return;
+    }
+
+    const QString title = playlistMap.value(QStringLiteral("title")).toString().trimmed();
+    const bool currentlyPinned = m_pinnedBrowseIds.contains(browseId);
+    if (currentlyPinned) {
+        m_db->unpinPlaylist(browseId);
+        emit statusToastRequested(title.isEmpty()
+                                      ? QStringLiteral("Unpinned playlist from sidebar")
+                                      : QStringLiteral("Unpinned \"%1\" from sidebar").arg(title));
+    } else {
+        PinnedPlaylist p;
+        p.browseId = browseId;
+        p.playlistId = playlistId;
+        p.title = title.isEmpty() ? QStringLiteral("Playlist") : title;
+        p.subtitle = playlistMap.value(QStringLiteral("subtitle")).toString().trimmed();
+        p.thumbnailUrl = playlistMap.value(QStringLiteral("thumbnailUrl")).toString().trimmed();
+        m_db->pinPlaylist(p);
+        emit statusToastRequested(QStringLiteral("Pinned \"%1\" to sidebar").arg(p.title));
+    }
+
+    refreshPinnedPlaylists();
+    if (m_currentDetail.browseId == browseId) {
+        m_detailHeader.insert(QStringLiteral("isPinned"), isPlaylistPinned(browseId));
+        emit detailStateChanged();
+    }
+}
+
+void AppController::pinCurrentDetailPlaylist()
+{
+    if (m_currentDetail.browseId.isEmpty()) {
+        return;
+    }
+    QVariantMap m;
+    m.insert(QStringLiteral("browseId"), m_currentDetail.browseId);
+    m.insert(QStringLiteral("playlistId"), m_currentDetail.playlistId);
+    m.insert(QStringLiteral("title"), m_currentDetail.title);
+    m.insert(QStringLiteral("subtitle"), m_currentDetail.subtitle);
+    m.insert(QStringLiteral("thumbnailUrl"), m_currentDetail.thumbnailUrl);
+    togglePinPlaylist(m);
+}
+
+void AppController::unpinPlaylist(const QString &browseId)
+{
+    const QString clean = browseId.trimmed();
+    if (!m_db || clean.isEmpty()) {
+        return;
+    }
+    QString title;
+    for (const QVariant &v : std::as_const(m_pinnedPlaylists)) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("browseId")).toString() == clean) {
+            title = m.value(QStringLiteral("title")).toString();
+            break;
+        }
+    }
+    m_db->unpinPlaylist(clean);
+    refreshPinnedPlaylists();
+    if (m_currentDetail.browseId == clean) {
+        m_detailHeader.insert(QStringLiteral("isPinned"), false);
+        emit detailStateChanged();
+    }
+    emit statusToastRequested(title.isEmpty()
+                                  ? QStringLiteral("Unpinned playlist from sidebar")
+                                  : QStringLiteral("Unpinned \"%1\" from sidebar").arg(title));
+}
+
+void AppController::saveDetailPlaylistToLibrary()
+{
+    if (!m_auth || !m_auth->isSignedIn() || m_auth->isAnonymousMode()) {
+        emit statusToastRequested(QStringLiteral("Sign in to save playlists to your library"));
+        return;
+    }
+    const auto &tracks = m_detailTracksModel->tracks();
+    if (tracks.isEmpty()) {
+        emit statusToastRequested(QStringLiteral("No tracks loaded in this playlist yet"));
+        return;
+    }
+    QStringList videoIds;
+    videoIds.reserve(tracks.size());
+    for (const auto &t : tracks) {
+        if (!t.videoId.isEmpty()) {
+            videoIds.append(t.videoId);
+        }
+    }
+    if (videoIds.isEmpty()) {
+        return;
+    }
+    const QString title = m_currentDetail.title.trimmed().isEmpty()
+                              ? QStringLiteral("Saved Playlist")
+                              : m_currentDetail.title.trimmed();
+    const QString browseId = m_currentDetail.browseId;
+    m_ytm->createPlaylist(title,
+                          m_currentDetail.description,
+                          QStringLiteral("PRIVATE"),
+                          videoIds,
+                          [this, title, browseId](bool ok, const QString &, const QString &err) {
+                              if (ok) {
+                                  refreshUserPlaylists();
+                                  if (m_currentDetail.browseId == browseId) {
+                                      m_detailHeader.insert(QStringLiteral("isInLibrary"), true);
+                                      emit detailStateChanged();
+                                  }
+                                  emit statusToastRequested(QStringLiteral("Saved \"%1\" to your library").arg(title));
+                              } else if (!err.isEmpty()) {
+                                  emit statusToastRequested(err);
+                              }
+                          });
+}
+
+void AppController::registerKnownSavedTracks(const QList<TrackItem> &tracks)
+{
+    for (const auto &t : tracks) {
+        if (!t.videoId.isEmpty()) {
+            m_knownSavedVideoIds.insert(t.videoId);
+        }
+        const QString key = DiscoveryHelper::normalizedTrackKey(t);
+        if (!key.isEmpty()) {
+            m_knownSavedKeys.insert(key);
+        }
+    }
+}
+
+void AppController::playPureRandomTrack()
+{
+    const quint64 reqId = ++m_discoverReqId;
+    m_discoverLoading = true;
+    m_discoverActiveMode = QStringLiteral("pure");
+    m_discoverError.clear();
+    m_discoverStatus = QStringLiteral("Picking an unbiased random track…");
+    emit discoverStateChanged();
+
+    runPureRandomAttempt(reqId, 4);
+}
+
+void AppController::runPureRandomAttempt(quint64 reqId, int attemptsLeft)
+{
+    if (reqId != m_discoverReqId || !m_ytm) {
+        return;
+    }
+    const DiscoveryHelper::RandomSeedQuery seed = DiscoveryHelper::generatePureRandomQuery();
+    const QPointer<AppController> self(this);
+    m_ytm->searchTracksUnauthenticated(seed.query, InnertubeClient::songsSearchParams(),
+                                       [self, reqId, attemptsLeft, seed](const QList<TrackItem> &tracks, const QString &err) {
+                                           if (!self || reqId != self->m_discoverReqId) {
+                                               return;
+                                           }
+                                           QList<TrackItem> pool;
+                                           QList<TrackItem> audioOnlyPool;
+                                           for (const auto &t : tracks) {
+                                               if (!t.isValid() || self->m_discoverSessionVideoIds.contains(t.videoId)) {
+                                                   continue;
+                                               }
+                                               pool.append(t);
+                                               if (!t.isVideo) {
+                                                   audioOnlyPool.append(t);
+                                               }
+                                           }
+                                           const QList<TrackItem> &finalPool = !audioOnlyPool.isEmpty() ? audioOnlyPool : pool;
+                                           if (finalPool.isEmpty()) {
+                                               if (attemptsLeft > 1) {
+                                                   self->runPureRandomAttempt(reqId, attemptsLeft - 1);
+                                                   return;
+                                               }
+                                               self->m_discoverLoading = false;
+                                               self->m_discoverStatus.clear();
+                                               self->m_discoverError = err.isEmpty()
+                                                                           ? QStringLiteral("Could not find a fresh random song right now. Try again.")
+                                                                           : err;
+                                               emit self->discoverStateChanged();
+                                               return;
+                                           }
+
+                                           const int pickIdx = static_cast<int>(QRandomGenerator::global()->bounded(static_cast<quint32>(finalPool.size())));
+                                           TrackItem chosen = finalPool.at(pickIdx);
+                                           self->m_discoverSessionVideoIds.insert(chosen.videoId);
+                                           self->m_discoverHistoryModel->prependTrack(chosen, 100);
+                                           self->m_discoverLoading = false;
+                                           self->m_discoverError.clear();
+                                           self->m_discoverStatus = QStringLiteral("Pure Random · Seed: %1").arg(seed.displayLabel);
+                                           emit self->discoverStateChanged();
+
+                                           if (self->m_playback) {
+                                               self->m_playback->playTrack(chosen);
+                                           }
+                                       });
+}
+
+void AppController::playSmartDiscoveryTrack()
+{
+    const quint64 reqId = ++m_discoverReqId;
+    m_discoverLoading = true;
+    m_discoverActiveMode = QStringLiteral("smart");
+    m_discoverError.clear();
+
+    if (m_auth && m_auth->isAnonymousMode()) {
+        m_discoverLoading = false;
+        m_discoverStatus.clear();
+        m_discoverError = QStringLiteral("Smart Discovery needs your listening history & liked songs. Exit Anonymous mode or use 100% Pure Random.");
+        emit discoverStateChanged();
+        return;
+    }
+
+    if (m_auth && m_auth->isSignedIn() && !m_likedSongsCached) {
+        m_discoverStatus = QStringLiteral("Scanning your Liked Songs & taste profile…");
+        emit discoverStateChanged();
+        const QPointer<AppController> self(this);
+        m_ytm->fetchBrowse(QStringLiteral("FEmusic_liked_videos"), QString(), QString(),
+                           [self, reqId](const BrowseDetailData &data, const QString &) {
+                               if (!self || reqId != self->m_discoverReqId) {
+                                   return;
+                               }
+                               if (!data.tracks.isEmpty()) {
+                                   self->m_cachedLikedTracks = data.tracks;
+                                   self->m_likedSongsCached = true;
+                                   self->registerKnownSavedTracks(data.tracks);
+                               }
+                               self->startSmartDiscoveryWithTaste(reqId);
+                           });
+        return;
+    }
+
+    m_discoverStatus = QStringLiteral("Finding fresh tracks based on your taste…");
+    emit discoverStateChanged();
+    startSmartDiscoveryWithTaste(reqId);
+}
+
+void AppController::startSmartDiscoveryWithTaste(quint64 reqId)
+{
+    if (reqId != m_discoverReqId) {
+        return;
+    }
+
+    QSet<QString> knownIds = m_knownSavedVideoIds;
+    QSet<QString> knownKeys = m_knownSavedKeys;
+    knownIds.unite(m_discoverSessionVideoIds);
+
+    QList<TrackItem> localHist;
+    if (m_db && (!m_auth || !m_auth->isAnonymousMode())) {
+        localHist = m_db->localHistory(500);
+        for (const auto &t : localHist) {
+            if (!t.videoId.isEmpty()) {
+                knownIds.insert(t.videoId);
+            }
+            const QString key = DiscoveryHelper::normalizedTrackKey(t);
+            if (!key.isEmpty()) {
+                knownKeys.insert(key);
+            }
+        }
+    }
+
+    if (m_queue) {
+        for (const auto &t : m_queue->tracks()) {
+            if (!t.videoId.isEmpty()) {
+                knownIds.insert(t.videoId);
+            }
+            const QString key = DiscoveryHelper::normalizedTrackKey(t);
+            if (!key.isEmpty()) {
+                knownKeys.insert(key);
+            }
+        }
+    }
+
+    QList<TrackItem> seeds;
+    QSet<QString> seedIds;
+    auto addSeed = [&seeds, &seedIds](const TrackItem &t) {
+        if (!t.isValid() || seedIds.contains(t.videoId)) {
+            return;
+        }
+        seedIds.insert(t.videoId);
+        seeds.append(t);
+    };
+
+    for (const auto &t : std::as_const(m_cachedLikedTracks)) {
+        addSeed(t);
+    }
+    for (const auto &t : localHist) {
+        if (seeds.size() >= 120) {
+            break;
+        }
+        addSeed(t);
+    }
+    for (const auto &shelf : m_homeModel->shelves()) {
+        for (const auto &item : shelf.items) {
+            if (item.kind == ShelfItem::Kind::Track) {
+                addSeed(item.toTrackItem());
+            }
+        }
+    }
+
+    if (seeds.isEmpty()) {
+        m_discoverLoading = false;
+        m_discoverStatus.clear();
+        m_discoverError = (m_auth && m_auth->isSignedIn())
+                              ? QStringLiteral("No liked songs or listening history found yet. Like or play a few songs, or try 100% Pure Random.")
+                              : QStringLiteral("Sign in or play a few tracks first so Smart Discovery learns your taste, or try 100% Pure Random.");
+        emit discoverStateChanged();
+        return;
+    }
+
+    runSmartDiscoveryAttempt(reqId, std::move(seeds), std::move(knownIds), std::move(knownKeys), 4);
+}
+
+void AppController::runSmartDiscoveryAttempt(quint64 reqId,
+                                             QList<TrackItem> remainingSeeds,
+                                             QSet<QString> knownIds,
+                                             QSet<QString> knownKeys,
+                                             int attemptsLeft)
+{
+    if (reqId != m_discoverReqId || !m_ytm || remainingSeeds.isEmpty() || attemptsLeft <= 0) {
+        if (reqId == m_discoverReqId) {
+            m_discoverLoading = false;
+            m_discoverStatus.clear();
+            m_discoverError = QStringLiteral("All nearby radio tracks were already in your library or history. Try again or pick Pure Random!");
+            emit discoverStateChanged();
+        }
+        return;
+    }
+
+    const int seedIdx = static_cast<int>(QRandomGenerator::global()->bounded(static_cast<quint32>(remainingSeeds.size())));
+    const TrackItem seed = remainingSeeds.takeAt(seedIdx);
+    knownIds.insert(seed.videoId);
+    const QString seedKey = DiscoveryHelper::normalizedTrackKey(seed);
+    if (!seedKey.isEmpty()) {
+        knownKeys.insert(seedKey);
+    }
+
+    const QPointer<AppController> self(this);
+    m_ytm->fetchNext(seed.videoId,
+                     QStringLiteral("RDAMVM") + seed.videoId,
+                     QString(),
+                     QString(),
+                     [self, reqId, remainingSeeds = std::move(remainingSeeds), knownIds, knownKeys, attemptsLeft, seed](
+                         const NextQueueData &nextData, const QString &err) mutable {
+                         if (!self || reqId != self->m_discoverReqId) {
+                             return;
+                         }
+                         const QList<TrackItem> fresh =
+                             err.isEmpty()
+                                 ? DiscoveryHelper::filterUnheardCandidates(nextData.tracks, knownIds, knownKeys)
+                                 : QList<TrackItem>{};
+                         if (fresh.isEmpty()) {
+                             if (attemptsLeft > 1 && !remainingSeeds.isEmpty()) {
+                                 self->runSmartDiscoveryAttempt(reqId,
+                                                                std::move(remainingSeeds),
+                                                                std::move(knownIds),
+                                                                std::move(knownKeys),
+                                                                attemptsLeft - 1);
+                                 return;
+                             }
+                             self->m_discoverLoading = false;
+                             self->m_discoverStatus.clear();
+                             self->m_discoverError = !err.isEmpty()
+                                                         ? err
+                                                         : QStringLiteral("No fresh unsaved tracks found from that radio batch. Try clicking Smart Discovery again.");
+                             emit self->discoverStateChanged();
+                             return;
+                         }
+
+                         QList<TrackItem> audioOnlyFresh;
+                         for (const auto &t : fresh) {
+                             if (!t.isVideo) {
+                                 audioOnlyFresh.append(t);
+                             }
+                         }
+                         const QList<TrackItem> &pool = !audioOnlyFresh.isEmpty() ? audioOnlyFresh : fresh;
+                         const int topRange = static_cast<int>(std::min<qsizetype>(pool.size(), 12));
+                         const int pickIdx = static_cast<int>(QRandomGenerator::global()->bounded(static_cast<quint32>(topRange)));
+                         const TrackItem chosen = pool.at(pickIdx);
+
+                         self->m_discoverSessionVideoIds.insert(chosen.videoId);
+                         self->m_discoverHistoryModel->prependTrack(chosen, 100);
+                         self->m_discoverLoading = false;
+                         self->m_discoverError.clear();
+                         const QString artistText = seed.artistDisplay();
+                         self->m_discoverStatus = artistText.isEmpty()
+                                                      ? QStringLiteral("Smart Discovery · Inspired by %1").arg(seed.title)
+                                                      : QStringLiteral("Smart Discovery · Inspired by %1 — %2").arg(seed.title, artistText);
+                         emit self->discoverStateChanged();
+
+                         if (self->m_playback) {
+                             self->m_playback->playTrack(chosen);
+                         }
+                     });
+}
+
+void AppController::clearDiscoverHistory()
+{
+    m_discoverHistoryModel->clear();
+    m_discoverSessionVideoIds.clear();
+    m_discoverStatus.clear();
+    m_discoverError.clear();
+    emit discoverStateChanged();
 }
 
 } // namespace KytMusic

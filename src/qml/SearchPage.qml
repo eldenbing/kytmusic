@@ -8,6 +8,7 @@ import "components"
 
 Kirigami.ScrollablePage {
     id: root
+    objectName: "searchPage"
 
     title: i18n("Search")
     leftPadding: 0
@@ -21,14 +22,84 @@ Kirigami.ScrollablePage {
     signal addTrackToPlaylist(var track)
     signal switchVersion(var track)
 
+    property bool suggestionsOpen: false
+    property int highlightedSuggestionIndex: -1
+    property bool suppressNextSuggest: false
+
+    function focusSearchInput() {
+        searchField.forceActiveFocus()
+        if (searchField.text.length > 0) {
+            searchField.selectAll()
+        }
+    }
+
     function submitSearch(q, params) {
-        searchField.text = q
-        appController.performSearch(q, params || "")
+        const clean = (q || "").trim()
+        if (clean.length === 0) {
+            return
+        }
+        suggestDebounce.stop()
+        root.suggestionsOpen = false
+        root.highlightedSuggestionIndex = -1
+        suggestionsPopup.close()
+        appController.clearSearchSuggestions()
+        root.suppressNextSuggest = true
+        searchField.text = clean
+        root.suppressNextSuggest = false
+        appController.performSearch(clean, params || "")
+    }
+
+    function syncSuggestionsPopup() {
+        const shouldShow = root.suggestionsOpen
+                           && searchField.text.trim().length >= 2
+                           && appController.searchSuggestions.length > 0
+                           && (searchField.activeFocus || suggestionsHover.hovered)
+        if (shouldShow) {
+            if (!suggestionsPopup.opened) {
+                suggestionsPopup.open()
+            }
+        } else if (suggestionsPopup.opened) {
+            suggestionsPopup.close()
+        }
+    }
+
+    Component.onCompleted: {
+        if ((appController.lastSearchQuery || "").length > 0) {
+            root.suppressNextSuggest = true
+            searchField.text = appController.lastSearchQuery
+            root.suppressNextSuggest = false
+        }
+        Qt.callLater(root.focusSearchInput)
+    }
+
+    Timer {
+        id: suggestDebounce
+        interval: 220
+        repeat: false
+        onTriggered: {
+            const q = searchField.text.trim()
+            if (searchField.activeFocus && q.length >= 2) {
+                appController.requestSearchSuggestions(q)
+            } else {
+                root.suggestionsOpen = false
+                appController.clearSearchSuggestions()
+                root.syncSuggestionsPopup()
+            }
+        }
+    }
+
+    Connections {
+        target: appController
+        function onSearchSuggestionsChanged() {
+            root.highlightedSuggestionIndex = -1
+            root.syncSuggestionsPopup()
+        }
     }
 
     header: Rectangle {
         implicitHeight: Theme.px(58)
         color: Theme.bgCanvas
+        z: 10
 
         RowLayout {
             anchors.fill: parent
@@ -41,7 +112,157 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.px(40)
                 placeholderText: i18n("Search songs, albums, artists, or playlists…")
-                onAccepted: root.submitSearch(text, "")
+                onTextChanged: {
+                    if (root.suppressNextSuggest) {
+                        return
+                    }
+                    const q = text.trim()
+                    root.highlightedSuggestionIndex = -1
+                    if (!searchField.activeFocus || q.length < 2) {
+                        suggestDebounce.stop()
+                        root.suggestionsOpen = false
+                        appController.clearSearchSuggestions()
+                        root.syncSuggestionsPopup()
+                        return
+                    }
+                    root.suggestionsOpen = true
+                    suggestDebounce.restart()
+                }
+                onActiveFocusChanged: {
+                    if (!activeFocus && !suggestionsHover.hovered) {
+                        root.suggestionsOpen = false
+                        root.syncSuggestionsPopup()
+                    }
+                }
+                Keys.onDownPressed: function(event) {
+                    const count = appController.searchSuggestions.length
+                    if (suggestionsPopup.opened && count > 0) {
+                        root.highlightedSuggestionIndex = (root.highlightedSuggestionIndex + 1) % count
+                        event.accepted = true
+                    } else if (searchField.text.trim().length >= 2 && count > 0) {
+                        root.suggestionsOpen = true
+                        root.highlightedSuggestionIndex = 0
+                        root.syncSuggestionsPopup()
+                        event.accepted = true
+                    }
+                }
+                Keys.onUpPressed: function(event) {
+                    const count = appController.searchSuggestions.length
+                    if (suggestionsPopup.opened && count > 0) {
+                        root.highlightedSuggestionIndex = root.highlightedSuggestionIndex <= 0
+                                                          ? (count - 1)
+                                                          : (root.highlightedSuggestionIndex - 1)
+                        event.accepted = true
+                    }
+                }
+                Keys.onEscapePressed: function(event) {
+                    if (suggestionsPopup.opened) {
+                        root.suggestionsOpen = false
+                        root.highlightedSuggestionIndex = -1
+                        suggestionsPopup.close()
+                        event.accepted = true
+                    }
+                }
+                onAccepted: {
+                    if (suggestionsPopup.opened
+                            && root.highlightedSuggestionIndex >= 0
+                            && root.highlightedSuggestionIndex < appController.searchSuggestions.length) {
+                        const chosen = appController.searchSuggestions[root.highlightedSuggestionIndex]
+                        root.submitSearch(chosen.query || text, "")
+                    } else {
+                        root.submitSearch(text, "")
+                    }
+                }
+
+                Controls.Popup {
+                    id: suggestionsPopup
+                    parent: searchField
+                    x: 0
+                    y: searchField.height + 6
+                    width: searchField.width
+                    padding: 6
+                    modal: false
+                    focus: false
+                    dim: false
+                    closePolicy: Controls.Popup.CloseOnPressOutsideParent | Controls.Popup.CloseOnEscape
+
+                    background: Kirigami.ShadowedRectangle {
+                        radius: Theme.radiusNav
+                        color: Theme.bgElevated
+                        border.width: 1
+                        border.color: Theme.border
+                        shadow.size: Theme.px(20)
+                        shadow.yOffset: Theme.px(8)
+                        shadow.color: Theme.shadowColor
+                    }
+
+                    contentItem: Item {
+                        implicitWidth: suggestionsCol.implicitWidth
+                        implicitHeight: suggestionsCol.implicitHeight
+
+                        HoverHandler {
+                            id: suggestionsHover
+                        }
+
+                        ColumnLayout {
+                            id: suggestionsCol
+                            anchors.fill: parent
+                            spacing: 2
+
+                            Repeater {
+                                model: appController.searchSuggestions
+                                delegate: Item {
+                                    id: sugRow
+                                    required property int index
+                                    required property var modelData
+                                    readonly property bool activeRow: sugMouse.containsMouse
+                                                                      || root.highlightedSuggestionIndex === index
+
+                                    Layout.fillWidth: true
+                                    implicitHeight: Theme.px(36)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusControl
+                                        color: sugRow.activeRow ? Theme.hoverOverlayStrong : "transparent"
+                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 10
+
+                                        Kirigami.Icon {
+                                            source: "edit-find"
+                                            Layout.preferredWidth: Theme.iconSm
+                                            Layout.preferredHeight: Theme.iconSm
+                                            color: sugRow.activeRow ? Theme.accent : Theme.textMuted
+                                        }
+
+                                        Controls.Label {
+                                            Layout.fillWidth: true
+                                            text: sugRow.modelData.displayText || sugRow.modelData.query || ""
+                                            color: sugRow.activeRow ? Theme.textPrimary : Theme.textSecondary
+                                            font.pixelSize: Theme.fontBody
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: sugMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onEntered: root.highlightedSuggestionIndex = sugRow.index
+                                        onClicked: root.submitSearch(sugRow.modelData.query || sugRow.modelData.displayText || "", "")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Rectangle {
@@ -77,13 +298,48 @@ Kirigami.ScrollablePage {
     ColumnLayout {
         spacing: 22
 
-        // Search Filter Chips
+        // Search Filter Chips (with explicit "All" chip)
         Flow {
             visible: appController.searchFilters.length > 0
             Layout.fillWidth: true
             Layout.leftMargin: 28
             Layout.rightMargin: 28
             spacing: 8
+
+            Item {
+                id: allFilterChip
+                readonly property bool selected: (appController.lastSearchParams || "").length === 0
+                implicitWidth: allChipLbl.implicitWidth + Theme.px(26)
+                implicitHeight: Theme.px(30)
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radiusPill
+                    color: allFilterChip.selected
+                           ? Theme.accent
+                           : (allChipMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface)
+                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                }
+
+                Controls.Label {
+                    id: allChipLbl
+                    anchors.centerIn: parent
+                    text: i18n("All")
+                    color: allFilterChip.selected
+                           ? Theme.onAccent
+                           : (allChipMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+                    font.pixelSize: Theme.fontSm
+                    font.weight: allFilterChip.selected ? Font.DemiBold : Font.Medium
+                }
+
+                MouseArea {
+                    id: allChipMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.submitSearch(searchField.text, "")
+                }
+            }
 
             Repeater {
                 model: appController.searchFilters

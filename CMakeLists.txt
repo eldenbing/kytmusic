@@ -108,6 +108,8 @@ add_library(kytmusic_core STATIC
     src/player/QueueManager.h
     src/player/StreamResolver.cpp
     src/player/StreamResolver.h
+    src/ytm/DiscoveryHelper.cpp
+    src/ytm/DiscoveryHelper.h
     src/ytm/InnertubeClient.cpp
     src/ytm/InnertubeClient.h
     src/ytm/InnertubeParser.cpp
@@ -189,6 +191,7 @@ qt_add_qml_module(kytmusic
         src/qml/Main.qml
         src/qml/HomePage.qml
         src/qml/SearchPage.qml
+        src/qml/DiscoverPage.qml
         src/qml/LibraryPage.qml
         src/qml/DetailPage.qml
         src/qml/SettingsPage.qml
