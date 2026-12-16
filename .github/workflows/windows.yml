@@ -75,10 +75,10 @@ jobs:
       - name: Verify standalone Windows executable without MSYS2 PATH
         run: |
           set +e
-          PATH="/c/Windows/System32:/c/Windows" \
-            QT_QPA_PLATFORM=offscreen \
+          QT_QPA_PLATFORM=offscreen \
             QT_QUICK_BACKEND=software \
-            timeout 6s ./dist/KytMusic-windows-x86_64/kytmusic.exe
+            /usr/bin/timeout 6s /usr/bin/env PATH="/c/Windows/System32:/c/Windows" \
+            ./dist/KytMusic-windows-x86_64/kytmusic.exe
           rc=$?
           set -e
           if [ "$rc" -ne 124 ]; then

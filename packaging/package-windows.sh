@@ -11,7 +11,7 @@ BIN_DIR="$PREFIX/bin"
 QMAKE_BIN=""
 for candidate in qmake6 qmake-qt6 qmake; do
     if command -v "$candidate" >/dev/null 2>&1; then
-        ver="$("$candidate" -query QT_VERSION 2>/dev/null || true)"
+        ver="$("$candidate" -query QT_VERSION 2>/dev/null | tr -d '\r' || true)"
         if [[ "$ver" == 6.* ]]; then
             QMAKE_BIN="$(command -v "$candidate")"
             break
@@ -20,8 +20,8 @@ for candidate in qmake6 qmake-qt6 qmake; do
 done
 
 if [[ -n "$QMAKE_BIN" ]]; then
-    QT_PLUGINS_DIR="$(cygpath -u "$("$QMAKE_BIN" -query QT_INSTALL_PLUGINS)")"
-    QT_QML_DIR="$(cygpath -u "$("$QMAKE_BIN" -query QT_INSTALL_QML)")"
+    QT_PLUGINS_DIR="$(cygpath -u "$("$QMAKE_BIN" -query QT_INSTALL_PLUGINS | tr -d '\r')")"
+    QT_QML_DIR="$(cygpath -u "$("$QMAKE_BIN" -query QT_INSTALL_QML | tr -d '\r')")"
 else
     QT_PLUGINS_DIR="$PREFIX/share/qt6/plugins"
     QT_QML_DIR="$PREFIX/share/qt6/qml"
@@ -35,9 +35,15 @@ for candidate in windeployqt6 windeployqt-qt6 windeployqt; do
     fi
 done
 
-EXE_PATH="$BUILD_DIR/kytmusic.exe"
-if [[ ! -f "$EXE_PATH" ]]; then
-    echo "Error: Could not find built executable at $EXE_PATH" >&2
+EXE_PATH=""
+for candidate in "$BUILD_DIR/bin/kytmusic.exe" "$BUILD_DIR/kytmusic.exe"; do
+    if [[ -f "$candidate" ]]; then
+        EXE_PATH="$candidate"
+        break
+    fi
+done
+if [[ -z "$EXE_PATH" ]]; then
+    echo "Error: Could not find built kytmusic.exe under $BUILD_DIR (checked bin/kytmusic.exe and kytmusic.exe)" >&2
     exit 1
 fi
 
