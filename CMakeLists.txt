@@ -65,22 +65,14 @@ if(NOT WIN32)
     pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
     set(KYTMUSIC_MPV_TARGET PkgConfig::MPV)
 else()
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(MPV QUIET IMPORTED_TARGET mpv)
-    endif()
-    if(TARGET PkgConfig::MPV)
-        set(KYTMUSIC_MPV_TARGET PkgConfig::MPV)
-    else()
-        find_path(MPV_INCLUDE_DIR NAMES mpv/client.h REQUIRED)
-        find_library(MPV_LIBRARY NAMES mpv libmpv mpv-2 libmpv-2 REQUIRED)
-        add_library(KytMusic::mpv UNKNOWN IMPORTED)
-        set_target_properties(KytMusic::mpv PROPERTIES
-            IMPORTED_LOCATION "${MPV_LIBRARY}"
-            INTERFACE_INCLUDE_DIRECTORIES "${MPV_INCLUDE_DIR}"
-        )
-        set(KYTMUSIC_MPV_TARGET KytMusic::mpv)
-    endif()
+    find_path(MPV_INCLUDE_DIR NAMES mpv/client.h REQUIRED)
+    find_library(MPV_LIBRARY NAMES mpv libmpv mpv-2 libmpv-2 REQUIRED)
+    add_library(KytMusic::mpv UNKNOWN IMPORTED)
+    set_target_properties(KytMusic::mpv PROPERTIES
+        IMPORTED_LOCATION "${MPV_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${MPV_INCLUDE_DIR}"
+    )
+    set(KYTMUSIC_MPV_TARGET KytMusic::mpv)
 endif()
 
 add_library(kytmusic_core STATIC

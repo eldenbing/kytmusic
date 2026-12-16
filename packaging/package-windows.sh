@@ -49,13 +49,13 @@ cp -f "$EXE_PATH" "$DIST_DIR/kytmusic.exe"
 if [[ -n "$WINDEPLOYQT" ]]; then
     echo "==> Running $WINDEPLOYQT"
     "$WINDEPLOYQT" \
-        --qmldir "$REPO_ROOT/src/qml" \
-        --plugindir "$DIST_DIR/plugins" \
+        --qmldir "$(cygpath -m "$REPO_ROOT/src/qml")" \
+        --plugindir "$(cygpath -m "$DIST_DIR/plugins")" \
         --no-translations \
         --no-compiler-runtime \
         --no-system-d3d-compiler \
         --no-opengl-sw \
-        "$DIST_DIR/kytmusic.exe"
+        "$(cygpath -m "$DIST_DIR/kytmusic.exe")"
 fi
 
 # windeployqt sometimes places QML module dirs at top-level next to the .exe
@@ -178,7 +178,11 @@ QmlImports = qml
 EOF
 
 echo "==> Resolving runtime DLL dependencies with ntldd"
-python3 - "$DIST_DIR" "$BIN_DIR" <<'PY'
+PYTHON_BIN="$PREFIX/bin/python3"
+if [[ ! -x "$PYTHON_BIN" ]]; then
+    PYTHON_BIN="$(command -v python3)"
+fi
+"$PYTHON_BIN" - "$(cygpath -m "$DIST_DIR")" "$(cygpath -m "$BIN_DIR")" <<'PY'
 import os
 import shutil
 import subprocess
