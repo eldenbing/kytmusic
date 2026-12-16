@@ -1,0 +1,100 @@
+name: Build AppImage (x86_64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README.md'
+      - 'LICENSE'
+      - '**/*.md'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-appimage:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install baseline x86_64 Arch build and runtime dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel \
+            cmake \
+            ninja \
+            extra-cmake-modules \
+            pkgconf \
+            git \
+            curl \
+            wget \
+            file \
+            patchelf \
+            squashfs-tools \
+            librsvg \
+            qt6-base \
+            qt6-declarative \
+            qt6-shadertools \
+            qt6-svg \
+            qt6-imageformats \
+            qt6-wayland \
+            kirigami \
+            ki18n \
+            kcoreaddons \
+            kconfig \
+            kiconthemes \
+            kstatusnotifieritem \
+            knotifications \
+            kglobalaccel \
+            kdbusaddons \
+            kguiaddons \
+            kitemmodels \
+            sonnet \
+            qqc2-desktop-style \
+            breeze \
+            breeze-icons \
+            qtkeychain-qt6 \
+            mpv \
+            pipewire \
+            yt-dlp
+
+      - name: Build and run unit tests
+        run: |
+          cmake -S . -B build-test -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_TESTING=ON
+          cmake --build build-test -j"$(nproc)"
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build-test --output-on-failure
+
+      - name: Build universal x86_64 AppImage
+        run: |
+          chmod +x ./packaging/build-appimage.sh
+          APPIMAGE_EXTRACT_AND_RUN=1 ./packaging/build-appimage.sh --clean --bundle-yt-dlp
+          ls -lh KytMusic-x86_64.AppImage
+
+      - name: Verify headless AppImage startup
+        run: |
+          DBUS_SESSION_BUS_ADDRESS="" QT_QPA_PLATFORM=offscreen \
+            timeout 4s ./KytMusic-x86_64.AppImage --appimage-extract-and-run || [ $? -eq 124 ]
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KytMusic-x86_64.AppImage
+          path: KytMusic-x86_64.AppImage
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: KytMusic-x86_64.AppImage
+          generate_release_notes: true

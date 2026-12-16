@@ -1,5 +1,8 @@
 build/
 build-*/
+AppDir/
+build-appimage/
+*.AppImage
 CMakeLists.txt.user*
 *.o
 *.so
