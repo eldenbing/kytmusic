@@ -12,6 +12,19 @@
 #include <QTimer>
 #include <limits>
 
+#ifdef Q_OS_WIN
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace KytMusic {
 
 namespace {
@@ -20,6 +33,39 @@ constexpr qint64 kStreamTtlSeconds = 4 * 3600;
 constexpr int kMaxTier = static_cast<int>(StreamResolver::ResolveTier::AuthedDefault);
 constexpr int kResolveTimeoutMs = 15000;
 constexpr int kMaxStreamCacheEntries = 100;
+
+QString resolveYtDlpExecutable(const QString &configuredPath)
+{
+#ifdef Q_OS_WIN
+    const QString trimmed = configuredPath.trimmed();
+    if (trimmed.isEmpty()
+        || trimmed.compare(QStringLiteral("yt-dlp"), Qt::CaseInsensitive) == 0
+        || trimmed.compare(QStringLiteral("yt-dlp.exe"), Qt::CaseInsensitive) == 0) {
+        const QString bundled = QDir(QCoreApplication::applicationDirPath())
+                                    .filePath(QStringLiteral("yt-dlp.exe"));
+        if (QFileInfo::exists(bundled)) {
+            return bundled;
+        }
+        return QStringLiteral("yt-dlp.exe");
+    }
+    return trimmed;
+#else
+    return configuredPath;
+#endif
+}
+
+void configureProcessForPlatform(QProcess *proc)
+{
+#ifdef Q_OS_WIN
+    if (proc) {
+        proc->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
+            args->flags |= CREATE_NO_WINDOW;
+        });
+    }
+#else
+    Q_UNUSED(proc);
+#endif
+}
 
 void extractHeaders(const QJsonObject &obj, ResolvedStream &stream)
 {
@@ -481,10 +527,11 @@ void StreamResolver::resolve(const QString &videoId, ResolveCallback cb, int sta
 void StreamResolver::resolveAttempt(const QString &videoId, int tier, ResolveCallback cb)
 {
     const auto *settings = KytMusicSettings::self();
-    const QString exe = settings->ytDlpPath();
+    const QString exe = resolveYtDlpExecutable(settings->ytDlpPath());
     const QString audioQuality = settings->audioQuality();
 
     auto *proc = new QProcess(this);
+    configureProcessForPlatform(proc);
     m_activeProcess = proc;
     m_activeVideoId = videoId;
 
@@ -610,6 +657,7 @@ void StreamResolver::pumpNextPrefetch()
     const QString audioQuality = settings->audioQuality();
 
     auto *proc = new QProcess(this);
+    configureProcessForPlatform(proc);
     m_prefetchProcess = proc;
     m_prefetchVideoId = videoId;
 
@@ -668,12 +716,13 @@ void StreamResolver::pumpNextPrefetch()
                 }
             });
 
-    proc->start(settings->ytDlpPath(), buildYtDlpArgs(videoId, tier));
+    proc->start(resolveYtDlpExecutable(settings->ytDlpPath()), buildYtDlpArgs(videoId, tier));
 }
 
 void StreamResolver::checkYtDlpVersion(VersionCallback cb)
 {
     auto *proc = new QProcess(this);
+    configureProcessForPlatform(proc);
     connect(proc, &QProcess::finished, this, [proc, cb = std::move(cb)](int exitCode, QProcess::ExitStatus status) {
         const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
         const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
@@ -689,7 +738,7 @@ void StreamResolver::checkYtDlpVersion(VersionCallback cb)
         proc->deleteLater();
         cb(QString(), err);
     });
-    proc->start(KytMusicSettings::self()->ytDlpPath(), {QStringLiteral("--version")});
+    proc->start(resolveYtDlpExecutable(KytMusicSettings::self()->ytDlpPath()), {QStringLiteral("--version")});
 }
 
 } // namespace KytMusic

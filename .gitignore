@@ -1,8 +1,10 @@
 build/
 build-*/
+dist/
 AppDir/
 build-appimage/
 *.AppImage
+KytMusic-windows-*.zip
 CMakeLists.txt.user*
 *.o
 *.so

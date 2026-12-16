@@ -5,10 +5,16 @@
 #include "player/MpvController.h"
 #include "player/PlaybackController.h"
 
+#ifdef Q_OS_WIN
+#include "desktop/TrayController.h"
+#include <QIcon>
+#include <QPixmap>
+#else
 #include <KGlobalAccel>
 #include <KNotification>
 #include <QAction>
 #include <QPixmap>
+#endif
 
 namespace KytMusic {
 
@@ -27,6 +33,37 @@ void DesktopIntegration::setWindowActiveProvider(std::function<bool()> isWindowA
 {
     m_isWindowActive = std::move(isWindowActive);
 }
+
+#ifdef Q_OS_WIN
+
+void DesktopIntegration::setTrayController(TrayController *tray)
+{
+    m_tray = tray;
+}
+
+void DesktopIntegration::initializeShortcuts()
+{
+}
+
+void DesktopIntegration::onTrackStarted(const TrackItem &track, const QString &artPath)
+{
+    if (!m_tray || !KytMusicSettings::self()->trackChangeNotifications()) {
+        return;
+    }
+    if (m_isWindowActive && m_isWindowActive()) {
+        return;
+    }
+    QIcon icon;
+    if (!artPath.isEmpty()) {
+        const QImage img = ArtworkCache::decodeScaledImage(artPath, QSize(128, 128));
+        if (!img.isNull()) {
+            icon = QIcon(QPixmap::fromImage(img));
+        }
+    }
+    m_tray->showNotification(track.title, track.artistDisplay(), icon);
+}
+
+#else
 
 void DesktopIntegration::initializeShortcuts()
 {
@@ -74,5 +111,7 @@ void DesktopIntegration::onTrackStarted(const TrackItem &track, const QString &a
                          pix,
                          KNotification::CloseOnTimeout);
 }
+
+#endif
 
 } // namespace KytMusic

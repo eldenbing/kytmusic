@@ -9,6 +9,9 @@ namespace KytMusic {
 
 class MpvController;
 class PlaybackController;
+#ifdef Q_OS_WIN
+class TrayController;
+#endif
 
 class DesktopIntegration : public QObject
 {
@@ -19,6 +22,9 @@ public:
 
     void initializeShortcuts();
     void setWindowActiveProvider(std::function<bool()> isWindowActive);
+#ifdef Q_OS_WIN
+    void setTrayController(TrayController *tray);
+#endif
 
 signals:
     void toggleWindowRequested();
@@ -30,6 +36,9 @@ private:
     PlaybackController *m_playback = nullptr;
     MpvController *m_mpv = nullptr;
     std::function<bool()> m_isWindowActive;
+#ifdef Q_OS_WIN
+    TrayController *m_tray = nullptr;
+#endif
 };
 
 } // namespace KytMusic

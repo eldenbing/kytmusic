@@ -1,0 +1,107 @@
+name: Build Windows (x86_64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README.md'
+      - 'LICENSE'
+      - '**/*.md'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSYS2 UCRT64 toolchain and dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-extra-cmake-modules
+            mingw-w64-ucrt-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-qt6-shadertools
+            mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-qt6-imageformats
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-kirigami
+            mingw-w64-ucrt-x86_64-ki18n
+            mingw-w64-ucrt-x86_64-kcoreaddons
+            mingw-w64-ucrt-x86_64-kconfig
+            mingw-w64-ucrt-x86_64-kiconthemes
+            mingw-w64-ucrt-x86_64-kguiaddons
+            mingw-w64-ucrt-x86_64-kitemmodels
+            mingw-w64-ucrt-x86_64-sonnet
+            mingw-w64-ucrt-x86_64-qqc2-desktop-style
+            mingw-w64-ucrt-x86_64-breeze
+            mingw-w64-ucrt-x86_64-breeze-icons
+            mingw-w64-ucrt-x86_64-qtkeychain
+            mingw-w64-ucrt-x86_64-mpv
+
+      - name: Configure, build, and run unit tests
+        run: |
+          cmake -S . -B build-win -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_TESTING=ON
+          cmake --build build-win -j"$(nproc)"
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build-win --output-on-failure
+
+      - name: Package portable Windows directory
+        run: |
+          chmod +x ./packaging/package-windows.sh
+          ./packaging/package-windows.sh build-win
+
+      - name: Verify standalone Windows executable without MSYS2 PATH
+        run: |
+          set +e
+          PATH="/c/Windows/System32:/c/Windows" \
+            QT_QPA_PLATFORM=offscreen \
+            QT_QUICK_BACKEND=software \
+            timeout 6s ./dist/KytMusic-windows-x86_64/kytmusic.exe
+          rc=$?
+          set -e
+          if [ "$rc" -ne 124 ]; then
+            echo "Windows binary exited unexpectedly with code $rc"
+            exit "$rc"
+          fi
+
+      - name: Create portable ZIP archive
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\KytMusic-windows-x86_64\*" -DestinationPath "KytMusic-windows-x86_64.zip" -Force
+          Get-Item "KytMusic-windows-x86_64.zip" | Format-List Name, Length
+
+      - name: Upload Windows portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KytMusic-windows-x86_64.zip
+          path: KytMusic-windows-x86_64.zip
+          if-no-files-found: error
+
+      - name: Attach Windows portable ZIP to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: KytMusic-windows-x86_64.zip
+          generate_release_notes: true

@@ -25,7 +25,7 @@ else()
     set(KDE_INSTALL_KNOTIFYRCDIR "${CMAKE_INSTALL_DATADIR}/knotifications6")
 endif()
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS
+set(KYTMUSIC_QT_COMPONENTS
     Core
     Gui
     Quick
@@ -33,9 +33,13 @@ find_package(Qt6 6.6 REQUIRED COMPONENTS
     ShaderTools
     Network
     Sql
-    DBus
     Widgets
 )
+if(NOT WIN32)
+    list(APPEND KYTMUSIC_QT_COMPONENTS DBus)
+endif()
+
+find_package(Qt6 6.6 REQUIRED COMPONENTS ${KYTMUSIC_QT_COMPONENTS})
 if(BUILD_TESTING)
     find_package(Qt6 6.6 REQUIRED COMPONENTS Test)
 endif()
@@ -48,14 +52,36 @@ find_package(KF6I18n REQUIRED)
 find_package(KF6CoreAddons REQUIRED)
 find_package(KF6Config REQUIRED)
 find_package(KF6IconThemes REQUIRED)
-find_package(KF6StatusNotifierItem REQUIRED)
-find_package(KF6Notifications REQUIRED)
-find_package(KF6GlobalAccel REQUIRED)
-find_package(KF6DBusAddons REQUIRED)
+if(NOT WIN32)
+    find_package(KF6StatusNotifierItem REQUIRED)
+    find_package(KF6Notifications REQUIRED)
+    find_package(KF6GlobalAccel REQUIRED)
+    find_package(KF6DBusAddons REQUIRED)
+endif()
 
 find_package(Qt6Keychain REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+if(NOT WIN32)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+    set(KYTMUSIC_MPV_TARGET PkgConfig::MPV)
+else()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(MPV QUIET IMPORTED_TARGET mpv)
+    endif()
+    if(TARGET PkgConfig::MPV)
+        set(KYTMUSIC_MPV_TARGET PkgConfig::MPV)
+    else()
+        find_path(MPV_INCLUDE_DIR NAMES mpv/client.h REQUIRED)
+        find_library(MPV_LIBRARY NAMES mpv libmpv mpv-2 libmpv-2 REQUIRED)
+        add_library(KytMusic::mpv UNKNOWN IMPORTED)
+        set_target_properties(KytMusic::mpv PROPERTIES
+            IMPORTED_LOCATION "${MPV_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${MPV_INCLUDE_DIR}"
+        )
+        set(KYTMUSIC_MPV_TARGET KytMusic::mpv)
+    endif()
+endif()
 
 add_library(kytmusic_core STATIC
     src/app/AppController.cpp
@@ -70,8 +96,6 @@ add_library(kytmusic_core STATIC
     src/cache/CacheDatabase.h
     src/desktop/DesktopIntegration.cpp
     src/desktop/DesktopIntegration.h
-    src/desktop/MprisController.cpp
-    src/desktop/MprisController.h
     src/desktop/TrayController.cpp
     src/desktop/TrayController.h
     src/models/LyricsModel.cpp
@@ -126,7 +150,6 @@ target_link_libraries(kytmusic_core
         Qt6::QuickControls2
         Qt6::Network
         Qt6::Sql
-        Qt6::DBus
         Qt6::Widgets
         KF6::Kirigami
         KF6::I18n
@@ -135,13 +158,24 @@ target_link_libraries(kytmusic_core
         KF6::ConfigCore
         KF6::ConfigGui
         KF6::IconThemes
-        KF6::StatusNotifierItem
-        KF6::Notifications
-        KF6::GlobalAccel
-        KF6::DBusAddons
         Qt6Keychain::Qt6Keychain
-        PkgConfig::MPV
+        ${KYTMUSIC_MPV_TARGET}
 )
+
+if(NOT WIN32)
+    target_sources(kytmusic_core PRIVATE
+        src/desktop/MprisController.cpp
+        src/desktop/MprisController.h
+    )
+    target_link_libraries(kytmusic_core
+        PUBLIC
+            Qt6::DBus
+            KF6::StatusNotifierItem
+            KF6::Notifications
+            KF6::GlobalAccel
+            KF6::DBusAddons
+    )
+endif()
 
 add_executable(kytmusic
     src/app/main.cpp
@@ -193,19 +227,24 @@ qt_add_shaders(kytmusic "kytmusic_shaders"
 )
 
 target_link_libraries(kytmusic PRIVATE kytmusic_core)
-
-if(IS_ABSOLUTE "${KDE_INSTALL_BINDIR}")
-    set(KYTMUSIC_EXEC_PATH "${KDE_INSTALL_BINDIR}/kytmusic")
-else()
-    set(KYTMUSIC_EXEC_PATH "${CMAKE_INSTALL_PREFIX}/${KDE_INSTALL_BINDIR}/kytmusic")
+if(WIN32)
+    set_target_properties(kytmusic PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
-configure_file(data/org.kde.kytmusic.desktop.in ${CMAKE_CURRENT_BINARY_DIR}/org.kde.kytmusic.desktop @ONLY)
 
 install(TARGETS kytmusic RUNTIME DESTINATION ${KDE_INSTALL_BINDIR})
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/org.kde.kytmusic.desktop DESTINATION ${KDE_INSTALL_APPDIR})
-install(FILES data/org.kde.kytmusic.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
-install(FILES data/icons/org.kde.kytmusic.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)
-install(FILES data/kytmusic.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
+if(NOT WIN32)
+    if(IS_ABSOLUTE "${KDE_INSTALL_BINDIR}")
+        set(KYTMUSIC_EXEC_PATH "${KDE_INSTALL_BINDIR}/kytmusic")
+    else()
+        set(KYTMUSIC_EXEC_PATH "${CMAKE_INSTALL_PREFIX}/${KDE_INSTALL_BINDIR}/kytmusic")
+    endif()
+    configure_file(data/org.kde.kytmusic.desktop.in ${CMAKE_CURRENT_BINARY_DIR}/org.kde.kytmusic.desktop @ONLY)
+
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/org.kde.kytmusic.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+    install(FILES data/org.kde.kytmusic.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
+    install(FILES data/icons/org.kde.kytmusic.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)
+    install(FILES data/kytmusic.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
+endif()
 
 if(BUILD_TESTING)
     enable_testing()

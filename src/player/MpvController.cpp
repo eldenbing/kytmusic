@@ -8,6 +8,12 @@
 #include <array>
 #include <vector>
 
+#ifdef Q_OS_WIN
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#endif
+
 namespace KytMusic {
 
 namespace {
@@ -72,7 +78,11 @@ bool MpvController::initialize()
 
     mpv_set_option_string(m_mpv, "vid", "no");
     mpv_set_option_string(m_mpv, "vo", "null");
+#ifdef Q_OS_WIN
+    mpv_set_option_string(m_mpv, "ao", "wasapi,auto");
+#else
     mpv_set_option_string(m_mpv, "ao", "pipewire");
+#endif
     mpv_set_option_string(m_mpv, "config", "no");
     mpv_set_option_string(m_mpv, "load-scripts", "no");
     mpv_set_option_string(m_mpv, "load-auto-profiles", "no");
@@ -104,6 +114,16 @@ bool MpvController::initialize()
         const QByteArray caFile = qgetenv("SSL_CERT_FILE");
         mpv_set_option_string(m_mpv, "tls-ca-file", caFile.constData());
     }
+#ifdef Q_OS_WIN
+    else {
+        const QString bundledCa = QDir(QCoreApplication::applicationDirPath())
+                                      .filePath(QStringLiteral("data/ca-bundle.crt"));
+        if (QFileInfo::exists(bundledCa)) {
+            const QByteArray caUtf8 = QDir::toNativeSeparators(bundledCa).toUtf8();
+            mpv_set_option_string(m_mpv, "tls-ca-file", caUtf8.constData());
+        }
+    }
+#endif
 
     if (mpv_initialize(m_mpv) < 0) {
         mpv_terminate_destroy(m_mpv);

@@ -5,7 +5,9 @@
 #include "cache/ArtworkCache.h"
 #include "cache/CacheDatabase.h"
 #include "desktop/DesktopIntegration.h"
+#ifndef Q_OS_WIN
 #include "desktop/MprisController.h"
+#endif
 #include "desktop/TrayController.h"
 #include "kytmusic.h"
 #include "models/LyricsModel.h"
@@ -19,13 +21,11 @@
 #include "ytm/InnertubeClient.h"
 
 #include <KAboutData>
-#include <KDBusService>
 #include <KIconTheme>
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
 #include <QApplication>
 #include <QCommandLineParser>
-#include <QDBusConnection>
 #include <QIcon>
 #include <QPixmapCache>
 #include <QQmlApplicationEngine>
@@ -33,7 +33,18 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <clocale>
+
+#ifdef Q_OS_WIN
+#include <QDir>
+#include <QFileInfo>
+#include <QLibraryInfo>
+#include <QLocalServer>
+#include <QLocalSocket>
+#else
+#include <KDBusService>
+#include <QDBusConnection>
 #include <memory>
+#endif
 
 int main(int argc, char *argv[])
 {
@@ -50,7 +61,20 @@ int main(int argc, char *argv[])
     KIconTheme::initTheme();
 
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
+#ifdef Q_OS_WIN
+        const QString appQmlStyle = QDir(QCoreApplication::applicationDirPath())
+                                        .filePath(QStringLiteral("qml/org/kde/desktop/qmldir"));
+        const QString sysQmlStyle = QDir(QLibraryInfo::path(QLibraryInfo::QmlImportsPath))
+                                        .filePath(QStringLiteral("org/kde/desktop/qmldir"));
+        if (QFileInfo::exists(appQmlStyle) || QFileInfo::exists(sysQmlStyle)) {
+            QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+            QQuickStyle::setFallbackStyle(QStringLiteral("Fusion"));
+        } else {
+            QQuickStyle::setStyle(QStringLiteral("Fusion"));
+        }
+#else
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+#endif
     }
 
     KAboutData aboutData(
@@ -73,10 +97,30 @@ int main(int argc, char *argv[])
     parser.process(app);
     aboutData.processCommandLine(&parser);
 
+#ifdef Q_OS_WIN
+    const QString instanceServerName = QStringLiteral("org.kde.kytmusic.singleinstance");
+    {
+        QLocalSocket probe;
+        probe.connectToServer(instanceServerName, QIODevice::WriteOnly);
+        if (probe.waitForConnected(250)) {
+            const QStringList args = parser.positionalArguments();
+            const QByteArray payload = (args.isEmpty() ? QString() : args.first()).toUtf8() + '\n';
+            probe.write(payload);
+            probe.flush();
+            probe.waitForBytesWritten(300);
+            probe.disconnectFromServer();
+            return 0;
+        }
+    }
+    QLocalServer::removeServer(instanceServerName);
+    auto *instanceServer = new QLocalServer(&app);
+    instanceServer->listen(instanceServerName);
+#else
     std::unique_ptr<KDBusService> service;
     if (QDBusConnection::sessionBus().isConnected()) {
         service = std::make_unique<KDBusService>(KDBusService::Unique);
     }
+#endif
 
     auto *cacheDb = new KytMusic::CacheDatabase();
     cacheDb->initialize();
@@ -95,8 +139,10 @@ int main(int argc, char *argv[])
     auto *appController = new KytMusic::AppController(
         authManager, cacheDb, artworkCache, innertubeClient, streamResolver, mpvController, queueManager, playbackController, &app);
 
+#ifndef Q_OS_WIN
     auto *mpris = new KytMusic::MprisController(playbackController, queueManager, mpvController, &app);
     mpris->registerOnDBus();
+#endif
 
     auto *tray = new KytMusic::TrayController(playbackController, mpvController, &app);
     tray->initialize();
@@ -106,6 +152,9 @@ int main(int argc, char *argv[])
     });
 
     auto *desktop = new KytMusic::DesktopIntegration(playbackController, mpvController, &app);
+#ifdef Q_OS_WIN
+    desktop->setTrayController(tray);
+#endif
     desktop->initializeShortcuts();
 
     qmlRegisterUncreatableType<KytMusic::MpvController>("org.kde.kytmusic", 1, 0, "MpvController",
@@ -152,10 +201,14 @@ int main(int argc, char *argv[])
         if (!mainWindow) {
             return;
         }
-        if (mainWindow->isVisible()) {
+        if (mainWindow->isVisible() && !(mainWindow->windowState() & Qt::WindowMinimized)) {
             mainWindow->hide();
         } else {
-            mainWindow->show();
+            if (mainWindow->windowState() & Qt::WindowMinimized) {
+                mainWindow->showNormal();
+            } else {
+                mainWindow->show();
+            }
             mainWindow->raise();
             mainWindow->requestActivate();
         }
@@ -165,15 +218,21 @@ int main(int argc, char *argv[])
         if (!mainWindow) {
             return;
         }
-        mainWindow->show();
+        if (mainWindow->windowState() & Qt::WindowMinimized) {
+            mainWindow->showNormal();
+        } else {
+            mainWindow->show();
+        }
         mainWindow->raise();
         mainWindow->requestActivate();
     };
 
     QObject::connect(tray, &KytMusic::TrayController::toggleWindowRequested, &app, toggleWindow);
     QObject::connect(desktop, &KytMusic::DesktopIntegration::toggleWindowRequested, &app, toggleWindow);
+#ifndef Q_OS_WIN
     QObject::connect(mpris, &KytMusic::MprisController::raiseRequested, &app, showAndRaise);
     QObject::connect(mpris, &KytMusic::MprisController::openUriRequested, appController, &KytMusic::AppController::handleOpenUri);
+#endif
 
     auto quitCleanly = [&app, authManager, queueManager, mpvController]() {
         if (!authManager->isAnonymousMode()) {
@@ -182,13 +241,29 @@ int main(int argc, char *argv[])
         app.quit();
     };
     QObject::connect(tray, &KytMusic::TrayController::quitRequested, &app, quitCleanly);
+#ifndef Q_OS_WIN
     QObject::connect(mpris, &KytMusic::MprisController::quitRequested, &app, quitCleanly);
+#endif
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [authManager, queueManager, mpvController]() {
         if (!authManager->isAnonymousMode()) {
             queueManager->saveState(mpvController->position());
         }
     });
 
+#ifdef Q_OS_WIN
+    QObject::connect(instanceServer, &QLocalServer::newConnection, &app, [instanceServer, showAndRaise, appController]() {
+        while (QLocalSocket *client = instanceServer->nextPendingConnection()) {
+            QObject::connect(client, &QLocalSocket::readyRead, client, [client, showAndRaise, appController]() {
+                const QString uri = QString::fromUtf8(client->readAll()).trimmed();
+                showAndRaise();
+                if (!uri.isEmpty()) {
+                    appController->handleOpenUri(uri);
+                }
+            });
+            QObject::connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
+        }
+    });
+#else
     if (service) {
         QObject::connect(service.get(), &KDBusService::activateRequested, &app,
                          [showAndRaise, appController](const QStringList &args, const QString &) {
@@ -198,6 +273,7 @@ int main(int argc, char *argv[])
                              }
                          });
     }
+#endif
 
     authManager->initialize();
     appController->startup();
