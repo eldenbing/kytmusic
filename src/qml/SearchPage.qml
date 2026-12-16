@@ -147,8 +147,30 @@ Kirigami.ScrollablePage {
                     font.weight: Font.Bold
                 }
                 Controls.ToolButton {
+                    id: clearHistBtn
+                    flat: true
+                    hoverEnabled: true
+                    leftPadding: Theme.px(12)
+                    rightPadding: Theme.px(12)
+                    topPadding: Theme.px(5)
+                    bottomPadding: Theme.px(5)
+                    focusPolicy: Qt.NoFocus
                     text: i18n("Clear")
                     onClicked: appController.clearSearchHistory()
+
+                    background: Rectangle {
+                        radius: Theme.radiusPill
+                        color: clearHistBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                    }
+                    contentItem: Controls.Label {
+                        text: clearHistBtn.text
+                        font.pixelSize: Theme.fontSm
+                        font.weight: Font.Medium
+                        color: clearHistBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
                 }
             }
 

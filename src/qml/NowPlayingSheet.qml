@@ -801,20 +801,85 @@ Item {
                                         }
 
                                         Controls.ToolButton {
-                                            icon.name: "arrow-up"
+                                            id: queueUpBtn
+                                            flat: true
+                                            hoverEnabled: true
+                                            padding: 0
+                                            implicitWidth: Theme.px(28)
+                                            implicitHeight: Theme.px(28)
+                                            focusPolicy: Qt.NoFocus
                                             enabled: qRow.queueIndex > 0
+                                            opacity: enabled ? 1.0 : 0.36
+                                            Accessible.name: i18n("Move up")
                                             onClicked: queueManager.move(qRow.queueIndex, qRow.queueIndex - 1)
+
+                                            background: Rectangle {
+                                                radius: Theme.radiusPill
+                                                color: queueUpBtn.hovered && queueUpBtn.enabled ? Theme.hoverOverlayStrong : "transparent"
+                                            }
+                                            contentItem: Item {
+                                                Kirigami.Icon {
+                                                    anchors.centerIn: parent
+                                                    width: Theme.iconSm
+                                                    height: Theme.iconSm
+                                                    source: "arrow-up"
+                                                    color: queueUpBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                                                }
+                                            }
                                         }
 
                                         Controls.ToolButton {
-                                            icon.name: "arrow-down"
+                                            id: queueDownBtn
+                                            flat: true
+                                            hoverEnabled: true
+                                            padding: 0
+                                            implicitWidth: Theme.px(28)
+                                            implicitHeight: Theme.px(28)
+                                            focusPolicy: Qt.NoFocus
                                             enabled: qRow.queueIndex + 1 < appController.queueModel.count
+                                            opacity: enabled ? 1.0 : 0.36
+                                            Accessible.name: i18n("Move down")
                                             onClicked: queueManager.move(qRow.queueIndex, qRow.queueIndex + 1)
+
+                                            background: Rectangle {
+                                                radius: Theme.radiusPill
+                                                color: queueDownBtn.hovered && queueDownBtn.enabled ? Theme.hoverOverlayStrong : "transparent"
+                                            }
+                                            contentItem: Item {
+                                                Kirigami.Icon {
+                                                    anchors.centerIn: parent
+                                                    width: Theme.iconSm
+                                                    height: Theme.iconSm
+                                                    source: "arrow-down"
+                                                    color: queueDownBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                                                }
+                                            }
                                         }
 
                                         Controls.ToolButton {
-                                            icon.name: "list-remove"
+                                            id: queueRemoveBtn
+                                            flat: true
+                                            hoverEnabled: true
+                                            padding: 0
+                                            implicitWidth: Theme.px(28)
+                                            implicitHeight: Theme.px(28)
+                                            focusPolicy: Qt.NoFocus
+                                            Accessible.name: i18n("Remove from queue")
                                             onClicked: queueManager.removeAt(qRow.queueIndex)
+
+                                            background: Rectangle {
+                                                radius: Theme.radiusPill
+                                                color: queueRemoveBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                                            }
+                                            contentItem: Item {
+                                                Kirigami.Icon {
+                                                    anchors.centerIn: parent
+                                                    width: Theme.iconSm
+                                                    height: Theme.iconSm
+                                                    source: "list-remove"
+                                                    color: queueRemoveBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1004,10 +1069,31 @@ Item {
                                         }
 
                                         Controls.ToolButton {
-                                            icon.name: "dialog-close"
+                                            id: closeLyricsSearchBtn
+                                            flat: true
+                                            hoverEnabled: true
+                                            padding: 0
+                                            implicitWidth: Theme.px(28)
+                                            implicitHeight: Theme.px(28)
+                                            focusPolicy: Qt.NoFocus
+                                            Accessible.name: i18n("Close lyrics search")
                                             onClicked: root.lyricsSearchOpen = false
                                             Controls.ToolTip.text: i18n("Close lyrics search")
                                             Controls.ToolTip.visible: hovered
+
+                                            background: Rectangle {
+                                                radius: Theme.radiusPill
+                                                color: closeLyricsSearchBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                                            }
+                                            contentItem: Item {
+                                                Kirigami.Icon {
+                                                    anchors.centerIn: parent
+                                                    width: Theme.iconSm
+                                                    height: Theme.iconSm
+                                                    source: "dialog-close"
+                                                    color: closeLyricsSearchBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                                                }
+                                            }
                                         }
                                     }
 

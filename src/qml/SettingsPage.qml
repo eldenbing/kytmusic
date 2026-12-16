@@ -847,9 +847,31 @@ Kirigami.ScrollablePage {
                     }
 
                     Controls.ToolButton {
+                        id: removeAccountBtn
+                        flat: true
+                        hoverEnabled: true
+                        padding: 0
+                        implicitWidth: Theme.px(30)
+                        implicitHeight: Theme.px(30)
+                        focusPolicy: Qt.NoFocus
                         Layout.alignment: Qt.AlignVCenter
-                        icon.name: "edit-delete"
+                        Accessible.name: i18n("Remove account")
                         onClicked: authManager.removeAccount(modelData.id)
+
+                        background: Rectangle {
+                            radius: Theme.radiusPill
+                            color: removeAccountBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                        }
+                        contentItem: Item {
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: Theme.iconMd
+                                height: Theme.iconMd
+                                source: "edit-delete"
+                                color: removeAccountBtn.hovered ? Theme.danger : Theme.textSecondary
+                            }
+                        }
                     }
                 }
             }

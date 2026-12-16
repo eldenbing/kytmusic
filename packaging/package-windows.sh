@@ -156,16 +156,61 @@ rm -f \
 
 copy_plugin_dir "tls"
 copy_plugin_file "iconengines/qsvgicon.dll"
+copy_plugin_dir "kiconthemes6/iconengines"
 copy_plugin_dir "styles"
 copy_plugin_dir "kf6/kirigami/platform"
 
 # Stage Breeze icon resources + CA bundle + app icon
-if [[ -f "$BIN_DIR/data/icontheme.rcc" ]]; then
-    cp -f "$BIN_DIR/data/icontheme.rcc" "$DIST_DIR/data/icontheme.rcc"
+STAGED_BREEZE_ICONS=0
+for rcc_src in \
+    "$BIN_DIR/data/icontheme.rcc" \
+    "$BIN_DIR/data/icons/breeze/breeze-icons.rcc" \
+    "$PREFIX/share/icons/breeze/breeze-icons.rcc"; do
+    if [[ -s "$rcc_src" ]]; then
+        cp -f "$rcc_src" "$DIST_DIR/data/icontheme.rcc"
+        STAGED_BREEZE_ICONS=1
+        echo "==> Staged Breeze icontheme.rcc from $rcc_src"
+        break
+    fi
+done
+
+for dark_rcc_src in \
+    "$BIN_DIR/data/icons/breeze-dark/breeze-icons-dark.rcc" \
+    "$PREFIX/share/icons/breeze-dark/breeze-icons-dark.rcc"; do
+    if [[ -s "$dark_rcc_src" ]]; then
+        mkdir -p "$DIST_DIR/data/icons/breeze-dark"
+        cp -f "$dark_rcc_src" "$DIST_DIR/data/icons/breeze-dark/breeze-icons-dark.rcc"
+        echo "==> Staged Breeze dark RCC from $dark_rcc_src"
+        break
+    fi
+done
+
+if ((STAGED_BREEZE_ICONS == 0)); then
+    for dir_src in \
+        "$BIN_DIR/data/icons/breeze" \
+        "$PREFIX/share/icons/breeze"; do
+        if [[ -f "$dir_src/index.theme" ]]; then
+            mkdir -p "$DIST_DIR/data/icons"
+            cp -a "$dir_src" "$DIST_DIR/data/icons/"
+            STAGED_BREEZE_ICONS=1
+            echo "==> Staged Breeze icon directory from $dir_src"
+            break
+        fi
+    done
+    for dark_dir_src in \
+        "$BIN_DIR/data/icons/breeze-dark" \
+        "$PREFIX/share/icons/breeze-dark"; do
+        if [[ -f "$dark_dir_src/index.theme" ]]; then
+            mkdir -p "$DIST_DIR/data/icons"
+            cp -a "$dark_dir_src" "$DIST_DIR/data/icons/"
+            break
+        fi
+    done
 fi
-if [[ -d "$BIN_DIR/data/icons/breeze" ]]; then
-    mkdir -p "$DIST_DIR/data/icons"
-    cp -a "$BIN_DIR/data/icons/breeze" "$DIST_DIR/data/icons/"
+
+if [[ ! -s "$DIST_DIR/data/icontheme.rcc" && ! -f "$DIST_DIR/data/icons/breeze/index.theme" ]]; then
+    echo "Error: Failed to locate and stage Breeze icon theme (.rcc or directory) under $PREFIX" >&2
+    exit 1
 fi
 cp -f "$REPO_ROOT/data/icons/org.kde.kytmusic.svg" "$DIST_DIR/data/org.kde.kytmusic.svg"
 
@@ -221,7 +266,7 @@ while True:
     for target in targets:
         checked.add(target)
         res = subprocess.run(
-            ["ntldd", "-R", target],
+            ["ntldd", target],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

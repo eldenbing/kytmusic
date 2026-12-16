@@ -157,9 +157,30 @@ ColumnLayout {
                     }
 
                     Controls.ToolButton {
-                        icon.name: "overflow-menu"
-                        icon.color: Theme.textSecondary
+                        id: shelfMenuBtn
+                        flat: true
+                        hoverEnabled: true
+                        padding: 0
+                        implicitWidth: Theme.px(28)
+                        implicitHeight: Theme.px(28)
+                        focusPolicy: Qt.NoFocus
+                        Accessible.name: i18n("More options")
                         onClicked: root.openTrackContextMenu(shelfRow.modelData)
+
+                        background: Rectangle {
+                            radius: Theme.radiusPill
+                            color: shelfMenuBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                        }
+                        contentItem: Item {
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: Theme.iconMd
+                                height: Theme.iconMd
+                                source: "overflow-menu"
+                                color: shelfMenuBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                            }
+                        }
                     }
                 }
             }

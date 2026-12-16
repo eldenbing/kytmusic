@@ -263,10 +263,32 @@ Item {
             spacing: 18
 
             Controls.ToolButton {
-                icon.name: "media-skip-backward"
-                icon.color: Theme.textPrimary
+                id: miniPrevBtn
+                flat: true
+                hoverEnabled: true
+                padding: 0
+                implicitWidth: Theme.px(36)
+                implicitHeight: Theme.px(36)
+                focusPolicy: Qt.NoFocus
                 enabled: queueManager.hasPrevious
+                opacity: enabled ? 1.0 : 0.36
+                Accessible.name: i18n("Previous")
                 onClicked: playbackController.previous()
+
+                background: Rectangle {
+                    radius: Theme.radiusPill
+                    color: miniPrevBtn.hovered && miniPrevBtn.enabled ? Theme.hoverOverlayStrong : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                }
+                contentItem: Item {
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        width: Theme.iconMd
+                        height: Theme.iconMd
+                        source: "media-skip-backward"
+                        color: miniPrevBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                    }
+                }
             }
 
             Item {
@@ -300,10 +322,32 @@ Item {
             }
 
             Controls.ToolButton {
-                icon.name: "media-skip-forward"
-                icon.color: Theme.textPrimary
+                id: miniNextBtn
+                flat: true
+                hoverEnabled: true
+                padding: 0
+                implicitWidth: Theme.px(36)
+                implicitHeight: Theme.px(36)
+                focusPolicy: Qt.NoFocus
                 enabled: queueManager.hasNext || playbackController.hasTrack
+                opacity: enabled ? 1.0 : 0.36
+                Accessible.name: i18n("Next")
                 onClicked: playbackController.next()
+
+                background: Rectangle {
+                    radius: Theme.radiusPill
+                    color: miniNextBtn.hovered && miniNextBtn.enabled ? Theme.hoverOverlayStrong : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                }
+                contentItem: Item {
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        width: Theme.iconMd
+                        height: Theme.iconMd
+                        source: "media-skip-forward"
+                        color: miniNextBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                    }
+                }
             }
         }
     }

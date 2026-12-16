@@ -40,6 +40,7 @@
 #include <QLibraryInfo>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QResource>
 #else
 #include <KDBusService>
 #include <QDBusConnection>
@@ -51,6 +52,10 @@ int main(int argc, char *argv[])
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QQuickWindow::setDefaultAlphaBuffer(true);
 
+#ifdef Q_OS_WIN
+    KIconTheme::initTheme();
+#endif
+
     QApplication app(argc, argv);
     QPixmapCache::setCacheLimit(12288);
 
@@ -58,7 +63,46 @@ int main(int argc, char *argv[])
     std::setlocale(LC_NUMERIC, "C");
 
     KLocalizedString::setApplicationDomain(QByteArrayLiteral("kytmusic"));
+#ifdef Q_OS_WIN
+    {
+        const QDir appDir(QCoreApplication::applicationDirPath());
+        if (!QFileInfo::exists(QStringLiteral(":/icons/breeze/index.theme"))) {
+            const QStringList rccCandidates{
+                appDir.filePath(QStringLiteral("data/icontheme.rcc")),
+                appDir.filePath(QStringLiteral("data/icons/breeze/breeze-icons.rcc")),
+            };
+            for (const QString &rccPath : rccCandidates) {
+                if (QFileInfo::exists(rccPath)
+                    && QResource::registerResource(rccPath, QStringLiteral("/icons/breeze"))) {
+                    break;
+                }
+            }
+        }
+        if (!QFileInfo::exists(QStringLiteral(":/icons/breeze-dark/index.theme"))) {
+            const QString darkRcc = appDir.filePath(QStringLiteral("data/icons/breeze-dark/breeze-icons-dark.rcc"));
+            if (QFileInfo::exists(darkRcc)) {
+                QResource::registerResource(darkRcc, QStringLiteral("/icons/breeze-dark"));
+            }
+        }
+
+        QStringList searchPaths = QIcon::themeSearchPaths();
+        if (!searchPaths.contains(QStringLiteral(":/icons"))) {
+            searchPaths.prepend(QStringLiteral(":/icons"));
+        }
+        const QString bundledIconsDir = appDir.filePath(QStringLiteral("data/icons"));
+        if (QFileInfo::exists(bundledIconsDir) && !searchPaths.contains(bundledIconsDir)) {
+            searchPaths.prepend(bundledIconsDir);
+        }
+        QIcon::setThemeSearchPaths(searchPaths);
+
+        const bool hasDark = QFileInfo::exists(QStringLiteral(":/icons/breeze-dark/index.theme"))
+                             || QFileInfo::exists(appDir.filePath(QStringLiteral("data/icons/breeze-dark/index.theme")));
+        QIcon::setFallbackThemeName(QStringLiteral("breeze"));
+        QIcon::setThemeName(hasDark ? QStringLiteral("breeze-dark") : QStringLiteral("breeze"));
+    }
+#else
     KIconTheme::initTheme();
+#endif
 
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
 #ifdef Q_OS_WIN

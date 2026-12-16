@@ -190,12 +190,33 @@ Item {
         }
 
         Controls.ToolButton {
-            icon.name: root.trackData.likeStatus === "LIKE" ? "rating" : "rating-unrated"
-            icon.color: root.trackData.likeStatus === "LIKE" ? Theme.accent : Theme.textSecondary
+            id: rowLikeBtn
+            flat: true
+            hoverEnabled: true
+            padding: 0
+            implicitWidth: Theme.px(30)
+            implicitHeight: Theme.px(30)
+            focusPolicy: Qt.NoFocus
+            Accessible.name: root.trackData.likeStatus === "LIKE" ? i18n("Remove like") : i18n("Like")
             Controls.ToolTip.text: root.trackData.likeStatus === "LIKE" ? i18n("Remove like") : i18n("Like")
             Controls.ToolTip.visible: hovered
-            opacity: (root.isRowHovered || root.trackData.likeStatus === "LIKE") ? 1.0 : 0.45
+            opacity: (root.isRowHovered || hovered || root.trackData.likeStatus === "LIKE") ? 1.0 : 0.45
             onClicked: root.toggleLikeRequested(root.trackData)
+
+            background: Rectangle {
+                radius: Theme.radiusPill
+                color: rowLikeBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+            }
+            contentItem: Item {
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    width: Theme.iconMd
+                    height: Theme.iconMd
+                    source: root.trackData.likeStatus === "LIKE" ? "rating" : "rating-unrated"
+                    color: root.trackData.likeStatus === "LIKE" ? Theme.accent : Theme.textSecondary
+                }
+            }
         }
 
         Controls.Label {
@@ -208,9 +229,30 @@ Item {
         }
 
         Controls.ToolButton {
-            icon.name: "overflow-menu"
-            icon.color: Theme.textSecondary
+            id: rowMenuBtn
+            flat: true
+            hoverEnabled: true
+            padding: 0
+            implicitWidth: Theme.px(30)
+            implicitHeight: Theme.px(30)
+            focusPolicy: Qt.NoFocus
+            Accessible.name: i18n("More options")
             onClicked: root.openContextMenu()
+
+            background: Rectangle {
+                radius: Theme.radiusPill
+                color: rowMenuBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+            }
+            contentItem: Item {
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    width: Theme.iconMd
+                    height: Theme.iconMd
+                    source: "overflow-menu"
+                    color: rowMenuBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                }
+            }
         }
     }
 
