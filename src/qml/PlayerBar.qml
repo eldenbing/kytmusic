@@ -475,6 +475,7 @@ Rectangle {
 
                 // Optically centered Play triangle (nudged right so triangle centroid aligns with circle center)
                 Shape {
+                    id: playTriShape
                     visible: !playPauseBtn.isBusy && !mpvController.playing
                     readonly property int triW: Math.max(10, Math.round(playPauseBtn.iconDim * 0.68))
                     readonly property int triH: Math.max(12, Math.round(playPauseBtn.iconDim * 0.78 / 2) * 2)
@@ -485,13 +486,13 @@ Rectangle {
                     preferredRendererType: Shape.CurveRenderer
 
                     ShapePath {
-                        strokeWidth: 0
+                        strokeWidth: -1
                         strokeColor: "transparent"
                         fillColor: Theme.onAccent
                         startX: 0
                         startY: 0
-                        PathLine { x: width; y: height / 2.0 }
-                        PathLine { x: 0; y: height }
+                        PathLine { x: playTriShape.triW; y: playTriShape.triH / 2.0 }
+                        PathLine { x: 0; y: playTriShape.triH }
                         PathLine { x: 0; y: 0 }
                     }
                 }

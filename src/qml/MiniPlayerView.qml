@@ -351,6 +351,7 @@ Item {
                 }
 
                 Shape {
+                    id: miniPlayTriShape
                     visible: !mpvController.playing
                     readonly property int triW: Math.max(11, Math.round(miniPlayBtn.iconDim * 0.68))
                     readonly property int triH: Math.max(14, Math.round(miniPlayBtn.iconDim * 0.78 / 2) * 2)
@@ -361,13 +362,13 @@ Item {
                     preferredRendererType: Shape.CurveRenderer
 
                     ShapePath {
-                        strokeWidth: 0
+                        strokeWidth: -1
                         strokeColor: "transparent"
                         fillColor: Theme.onAccent
                         startX: 0
                         startY: 0
-                        PathLine { x: width; y: height / 2.0 }
-                        PathLine { x: 0; y: height }
+                        PathLine { x: miniPlayTriShape.triW; y: miniPlayTriShape.triH / 2.0 }
+                        PathLine { x: 0; y: miniPlayTriShape.triH }
                         PathLine { x: 0; y: 0 }
                     }
                 }

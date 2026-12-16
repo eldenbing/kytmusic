@@ -381,24 +381,35 @@ Item {
 
             // Left: Large Album Art + Title/Artist
             Item {
+                id: leftPane
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
+                readonly property int maxArtSize: root.sidePanelOpen ? Theme.px(400) : Theme.px(440)
+                readonly property int artSize: Math.max(
+                    Theme.px(160),
+                    Math.min(leftPane.width - Theme.px(48), leftPane.height - Theme.px(156), maxArtSize)
+                )
+
                 ColumnLayout {
                     anchors.centerIn: parent
-                    width: Math.min(parent.width - Theme.px(24), root.sidePanelOpen ? Theme.px(440) : Theme.px(520))
-                    spacing: Theme.px(16)
+                    width: Math.min(leftPane.width - Theme.px(24), root.sidePanelOpen ? Theme.px(440) : Theme.px(520))
+                    spacing: Theme.px(6)
 
                     Item {
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: Math.min(parent.width, Math.max(Theme.px(220), root.height - Theme.px(230)), Theme.px(420))
-                        Layout.preferredHeight: Layout.preferredWidth
+                        Layout.preferredWidth: leftPane.artSize
+                        Layout.preferredHeight: leftPane.artSize
+                        Layout.minimumWidth: leftPane.artSize
+                        Layout.minimumHeight: leftPane.artSize
+                        Layout.maximumWidth: leftPane.artSize
+                        Layout.maximumHeight: leftPane.artSize
 
                         // Soft ambient glow behind artwork
                         Rectangle {
                             anchors.fill: artCard
-                            anchors.margins: -Theme.px(18)
-                            radius: Theme.radiusArtworkLg + Theme.px(14)
+                            anchors.margins: -Theme.px(14)
+                            radius: Theme.radiusArtworkLg + Theme.px(12)
                             color: Theme.withAlpha(root.ambientTint, (Theme.isDark ? 0.24 : 0.14) * Theme.ambientStrength)
                             visible: playbackController.hasTrack
                         }
@@ -427,6 +438,7 @@ Item {
 
                     Controls.Label {
                         Layout.fillWidth: true
+                        Layout.topMargin: Theme.px(20)
                         horizontalAlignment: Text.AlignHCenter
                         text: playbackController.hasTrack
                               ? (playbackController.currentTrack.title || "")
