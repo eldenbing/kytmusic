@@ -25,6 +25,7 @@
 #include <KLocalizedString>
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDBusConnection>
 #include <QIcon>
 #include <QPixmapCache>
 #include <QQmlApplicationEngine>
@@ -32,6 +33,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <clocale>
+#include <memory>
 
 int main(int argc, char *argv[])
 {
@@ -71,7 +73,10 @@ int main(int argc, char *argv[])
     parser.process(app);
     aboutData.processCommandLine(&parser);
 
-    KDBusService service(KDBusService::Unique);
+    std::unique_ptr<KDBusService> service;
+    if (QDBusConnection::sessionBus().isConnected()) {
+        service = std::make_unique<KDBusService>(KDBusService::Unique);
+    }
 
     auto *cacheDb = new KytMusic::CacheDatabase();
     cacheDb->initialize();
@@ -184,13 +189,15 @@ int main(int argc, char *argv[])
         }
     });
 
-    QObject::connect(&service, &KDBusService::activateRequested, &app,
-                     [showAndRaise, appController](const QStringList &args, const QString &) {
-                         showAndRaise();
-                         if (args.size() > 1) {
-                             appController->handleOpenUri(args.at(1));
-                         }
-                     });
+    if (service) {
+        QObject::connect(service.get(), &KDBusService::activateRequested, &app,
+                         [showAndRaise, appController](const QStringList &args, const QString &) {
+                             showAndRaise();
+                             if (args.size() > 1) {
+                                 appController->handleOpenUri(args.at(1));
+                             }
+                         });
+    }
 
     authManager->initialize();
     appController->startup();

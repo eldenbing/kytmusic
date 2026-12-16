@@ -64,7 +64,9 @@ jobs:
             qtkeychain-qt6 \
             mpv \
             pipewire \
-            yt-dlp
+            yt-dlp \
+            dbus \
+            ttf-dejavu
 
       - name: Build and run unit tests
         run: |
@@ -82,8 +84,15 @@ jobs:
 
       - name: Verify headless AppImage startup
         run: |
-          DBUS_SESSION_BUS_ADDRESS="" QT_QPA_PLATFORM=offscreen \
-            timeout 4s ./KytMusic-x86_64.AppImage --appimage-extract-and-run || [ $? -eq 124 ]
+          set +e
+          APPIMAGE_EXTRACT_AND_RUN=1 LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            dbus-run-session -- timeout 6s ./KytMusic-x86_64.AppImage
+          rc=$?
+          set -e
+          if [ "$rc" -ne 124 ]; then
+            echo "AppImage exited unexpectedly with code $rc"
+            exit "$rc"
+          fi
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
