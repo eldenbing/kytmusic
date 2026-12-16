@@ -939,7 +939,7 @@ void AppController::searchTrackVersions(const QVariantMap &trackMap)
     const QString normalized = LyricsParser::normalizeTrackTitle(src.title);
     const QString cleanTitle = normalized.isEmpty() ? src.title.trimmed() : normalized;
     const QString artist = src.artists.isEmpty() ? QString() : src.artists.first().name.trimmed();
-    const QString query = (cleanTitle + QLatin1Char(' ') + artist).trimmed();
+    const QString query = QString(cleanTitle + QLatin1Char(' ') + artist).trimmed();
 
     const quint64 reqId = ++m_versionReqId;
     m_trackVersions.clear();
