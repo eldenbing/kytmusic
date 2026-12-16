@@ -5,6 +5,7 @@
 #include "cache/ArtworkCache.h"
 #include "cache/CacheDatabase.h"
 #include "desktop/DesktopIntegration.h"
+#include "desktop/DiscordRpcController.h"
 #ifndef Q_OS_WIN
 #include "desktop/MprisController.h"
 #endif
@@ -201,6 +202,9 @@ int main(int argc, char *argv[])
 #endif
     desktop->initializeShortcuts();
 
+    auto *discordRpc = new KytMusic::DiscordRpcController(playbackController, mpvController, authManager, &app);
+    discordRpc->start();
+
     qmlRegisterUncreatableType<KytMusic::MpvController>("org.kde.kytmusic", 1, 0, "MpvController",
                                                         QStringLiteral("Enums only"));
     qmlRegisterUncreatableType<KytMusic::QueueManager>("org.kde.kytmusic", 1, 0, "QueueManager",
@@ -226,6 +230,7 @@ int main(int argc, char *argv[])
     ctx->setContextProperty(QStringLiteral("queueManager"), queueManager);
     ctx->setContextProperty(QStringLiteral("playbackController"), playbackController);
     ctx->setContextProperty(QStringLiteral("desktopIntegration"), desktop);
+    ctx->setContextProperty(QStringLiteral("discordRpc"), discordRpc);
     ctx->setContextProperty(QStringLiteral("ytmSettings"), KytMusicSettings::self());
     ctx->setContextProperty(QStringLiteral("initialUseSystemWindowFrame"), KytMusicSettings::self()->useSystemWindowFrame());
 
@@ -278,7 +283,8 @@ int main(int argc, char *argv[])
     QObject::connect(mpris, &KytMusic::MprisController::openUriRequested, appController, &KytMusic::AppController::handleOpenUri);
 #endif
 
-    auto quitCleanly = [&app, authManager, queueManager, mpvController]() {
+    auto quitCleanly = [&app, authManager, queueManager, mpvController, discordRpc]() {
+        discordRpc->clearPresence();
         if (!authManager->isAnonymousMode()) {
             queueManager->saveState(mpvController->position());
         }
@@ -288,7 +294,8 @@ int main(int argc, char *argv[])
 #ifndef Q_OS_WIN
     QObject::connect(mpris, &KytMusic::MprisController::quitRequested, &app, quitCleanly);
 #endif
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [authManager, queueManager, mpvController]() {
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [authManager, queueManager, mpvController, discordRpc]() {
+        discordRpc->clearPresence();
         if (!authManager->isAnonymousMode()) {
             queueManager->saveState(mpvController->position());
         }

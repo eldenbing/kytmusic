@@ -190,6 +190,25 @@ struct LyricsData {
     QList<LyricLine> lines;
 };
 
+struct LyricsCandidate {
+    qint64 id = 0;
+    QString trackName;
+    QString artistName;
+    QString albumName;
+    int durationSeconds = 0;
+    bool synced = false;
+    QString source;
+    int score = 0;
+    LyricsData data;
+
+    QVariantMap toVariantMap() const;
+};
+
+struct LyricsLookupResult {
+    LyricsData selected;
+    QList<LyricsCandidate> candidates;
+};
+
 QString formatDuration(int seconds);
 
 } // namespace KytMusic

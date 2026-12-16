@@ -558,6 +558,58 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     Layout.preferredWidth: root.labelColWidth
                     Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Player Bar Icons")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.Slider {
+                    id: playerBarScaleSlider
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    from: 0.75
+                    to: 1.50
+                    stepSize: 0.05
+                    snapMode: Controls.Slider.SnapAlways
+                    value: ytmSettings.playerBarIconScale
+                    onMoved: {
+                        const rounded = Math.round(value * 20) / 20
+                        ytmSettings.playerBarIconScale = rounded
+                        ytmSettings.save()
+                    }
+                }
+
+                Controls.Label {
+                    Layout.preferredWidth: Theme.px(52)
+                    Layout.alignment: Qt.AlignVCenter
+                    horizontalAlignment: Text.AlignRight
+                    text: Math.round(ytmSettings.playerBarIconScale * 100) + "%"
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fontBody
+                    font.weight: Font.DemiBold
+                }
+
+                Controls.Button {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Reset")
+                    font.pixelSize: Theme.fontBody
+                    enabled: Math.abs(ytmSettings.playerBarIconScale - 1.0) > 0.001
+                    onClicked: {
+                        ytmSettings.playerBarIconScale = 1.0
+                        ytmSettings.save()
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: Theme.px(6)
                     text: i18n("Lyrics Style")
@@ -1083,6 +1135,96 @@ Kirigami.ScrollablePage {
                 onToggled: {
                     ytmSettings.useSystemWindowFrame = checked
                     ytmSettings.save()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.CheckBox {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Discord / Vesktop Rich Presence (show playing track)")
+                    font.pixelSize: Theme.fontBody
+                    checked: ytmSettings.discordRichPresence
+                    onToggled: {
+                        ytmSettings.discordRichPresence = checked
+                        ytmSettings.save()
+                    }
+                }
+
+                Rectangle {
+                    visible: ytmSettings.discordRichPresence
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: rpcStatusRow.implicitWidth + Theme.px(14)
+                    implicitHeight: Theme.px(22)
+                    radius: Theme.radiusPill
+                    color: discordRpc.connected ? Theme.accentSubtle : Theme.glassSurface
+
+                    RowLayout {
+                        id: rpcStatusRow
+                        anchors.centerIn: parent
+                        spacing: Theme.px(6)
+
+                        Rectangle {
+                            Layout.preferredWidth: Theme.px(7)
+                            Layout.preferredHeight: Theme.px(7)
+                            radius: width / 2
+                            color: discordRpc.connected ? Theme.accent : Theme.textMuted
+                        }
+
+                        Controls.Label {
+                            text: discordRpc.connected ? i18n("Connected") : i18n("Waiting for client")
+                            color: discordRpc.connected ? Theme.textPrimary : Theme.textMuted
+                            font.pixelSize: Theme.fontXs
+                            font.weight: Font.Medium
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                visible: ytmSettings.discordRichPresence
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Discord Client ID")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.TextField {
+                    id: discordClientIdField
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    placeholderText: "463151177836658699"
+                    font.pixelSize: Theme.fontBody
+                    font.family: "monospace"
+                    text: ytmSettings.discordClientId
+                    onEditingFinished: {
+                        const clean = text.trim()
+                        ytmSettings.discordClientId = clean.length > 0 ? clean : "463151177836658699"
+                        ytmSettings.save()
+                    }
+                }
+
+                Controls.Button {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Reset")
+                    font.pixelSize: Theme.fontBody
+                    enabled: ytmSettings.discordClientId !== "463151177836658699"
+                    onClicked: {
+                        ytmSettings.discordClientId = "463151177836658699"
+                        ytmSettings.save()
+                        discordClientIdField.text = "463151177836658699"
+                    }
                 }
             }
         }

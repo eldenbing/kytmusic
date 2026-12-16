@@ -88,6 +88,8 @@ add_library(kytmusic_core STATIC
     src/cache/CacheDatabase.h
     src/desktop/DesktopIntegration.cpp
     src/desktop/DesktopIntegration.h
+    src/desktop/DiscordRpcController.cpp
+    src/desktop/DiscordRpcController.h
     src/desktop/TrayController.cpp
     src/desktop/TrayController.h
     src/models/LyricsModel.cpp

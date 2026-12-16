@@ -12,6 +12,7 @@ Item {
     property int activeTab: 0
     property bool sidePanelOpen: true
     property bool lyricsSearchOpen: false
+    property bool lyricsPickerOpen: false
     readonly property bool dialogOpen: saveQueueDialog.opened
 
     function openLyricsSearch() {
@@ -55,6 +56,7 @@ Item {
         target: playbackController
         function onCurrentTrackChanged() {
             root.lyricsSearchOpen = false
+            root.lyricsPickerOpen = false
             root.syncActivePanel()
         }
         function onRelatedBrowseIdChanged() {
@@ -972,6 +974,63 @@ Item {
                                 }
 
                                 Item {
+                                    visible: playbackController.hasTrack
+                                    implicitWidth: pickerBtnRow.implicitWidth + Theme.px(18)
+                                    implicitHeight: Theme.px(26)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusPill
+                                        color: root.lyricsPickerOpen
+                                               ? Theme.accentSubtle
+                                               : (pickerBtnMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface)
+                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    RowLayout {
+                                        id: pickerBtnRow
+                                        anchors.centerIn: parent
+                                        spacing: Theme.px(5)
+
+                                        Kirigami.Icon {
+                                            source: "view-list-text"
+                                            Layout.preferredWidth: Theme.iconSm
+                                            Layout.preferredHeight: Theme.iconSm
+                                            color: root.lyricsPickerOpen ? Theme.accent : Theme.textSecondary
+                                        }
+
+                                        Controls.Label {
+                                            text: playbackController.lyricsCandidates.length > 1
+                                                  ? i18n("Switch Lyrics (%1)", playbackController.lyricsCandidates.length)
+                                                  : i18n("Switch Lyrics")
+                                            color: Theme.textPrimary
+                                            font.pixelSize: Theme.fontXs
+                                            font.weight: Font.DemiBold
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: pickerBtnMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.lyricsPickerOpen = !root.lyricsPickerOpen
+                                            if (root.lyricsPickerOpen) {
+                                                root.lyricsSearchOpen = false
+                                                if (playbackController.lyricsCandidates.length <= 1) {
+                                                    playbackController.fetchLyricsAlternatives()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Controls.ToolTip.text: i18n("Choose between alternative LRCLIB & YouTube Music lyrics")
+                                    Controls.ToolTip.visible: pickerBtnMouse.containsMouse
+                                    Controls.ToolTip.delay: 300
+                                }
+
+                                Item {
                                     implicitWidth: editQueryRow.implicitWidth + Theme.px(18)
                                     implicitHeight: Theme.px(26)
 
@@ -1013,6 +1072,7 @@ Item {
                                             if (root.lyricsSearchOpen) {
                                                 root.lyricsSearchOpen = false
                                             } else {
+                                                root.lyricsPickerOpen = false
                                                 root.openLyricsSearch()
                                             }
                                         }
@@ -1118,6 +1178,201 @@ Item {
                                             color: Theme.textSecondary
                                             font.pixelSize: Theme.fontXs
                                             elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Collapsible Switch Lyrics Candidate Picker
+                            Rectangle {
+                                visible: root.lyricsPickerOpen
+                                Layout.fillWidth: true
+                                implicitHeight: pickerCol.implicitHeight + Theme.px(16)
+                                radius: Theme.radiusCard
+                                color: Theme.glassSurface
+
+                                ColumnLayout {
+                                    id: pickerCol
+                                    anchors.fill: parent
+                                    anchors.margins: Theme.px(8)
+                                    spacing: Theme.px(6)
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.px(6)
+
+                                        Controls.Label {
+                                            Layout.fillWidth: true
+                                            text: i18n("Available Lyrics Versions")
+                                            color: Theme.textPrimary
+                                            font.pixelSize: Theme.fontSm
+                                            font.weight: Font.DemiBold
+                                        }
+
+                                        Controls.BusyIndicator {
+                                            visible: playbackController.lyricsSearching
+                                            running: root.visible && root.sidePanelOpen && root.activeTab === 1
+                                                     && root.lyricsPickerOpen && playbackController.lyricsSearching
+                                            Layout.preferredWidth: Theme.px(16)
+                                            Layout.preferredHeight: Theme.px(16)
+                                        }
+
+                                        Controls.ToolButton {
+                                            id: refreshLyricsCandBtn
+                                            flat: true
+                                            hoverEnabled: true
+                                            padding: 0
+                                            implicitWidth: Theme.px(26)
+                                            implicitHeight: Theme.px(26)
+                                            focusPolicy: Qt.NoFocus
+                                            enabled: !playbackController.lyricsSearching
+                                            Accessible.name: i18n("Fetch more alternatives")
+                                            Controls.ToolTip.text: i18n("Search LRCLIB for more versions")
+                                            Controls.ToolTip.visible: hovered
+                                            onClicked: playbackController.fetchLyricsAlternatives()
+
+                                            background: Rectangle {
+                                                radius: Theme.radiusPill
+                                                color: refreshLyricsCandBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                                            }
+                                            contentItem: Item {
+                                                Kirigami.Icon {
+                                                    anchors.centerIn: parent
+                                                    width: Theme.iconSm
+                                                    height: Theme.iconSm
+                                                    source: "view-refresh"
+                                                    color: refreshLyricsCandBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                                                }
+                                            }
+                                        }
+
+                                        Controls.ToolButton {
+                                            id: closeLyricsPickerBtn
+                                            flat: true
+                                            hoverEnabled: true
+                                            padding: 0
+                                            implicitWidth: Theme.px(26)
+                                            implicitHeight: Theme.px(26)
+                                            focusPolicy: Qt.NoFocus
+                                            Accessible.name: i18n("Close lyrics picker")
+                                            Controls.ToolTip.text: i18n("Close")
+                                            Controls.ToolTip.visible: hovered
+                                            onClicked: root.lyricsPickerOpen = false
+
+                                            background: Rectangle {
+                                                radius: Theme.radiusPill
+                                                color: closeLyricsPickerBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                                            }
+                                            contentItem: Item {
+                                                Kirigami.Icon {
+                                                    anchors.centerIn: parent
+                                                    width: Theme.iconSm
+                                                    height: Theme.iconSm
+                                                    source: "dialog-close"
+                                                    color: closeLyricsPickerBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Controls.Label {
+                                        visible: playbackController.lyricsCandidates.length === 0 && !playbackController.lyricsSearching
+                                        Layout.fillWidth: true
+                                        text: i18n("No alternative lyrics found yet. Try Edit Query to search manually.")
+                                        color: Theme.textMuted
+                                        font.pixelSize: Theme.fontXs
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    ListView {
+                                        id: lyricsCandidatesList
+                                        visible: playbackController.lyricsCandidates.length > 0
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: Math.min(Theme.px(220), Math.max(Theme.px(52), contentHeight))
+                                        clip: true
+                                        spacing: Theme.px(4)
+                                        model: playbackController.lyricsCandidates
+
+                                        delegate: Rectangle {
+                                            id: candCard
+                                            required property int index
+                                            required property var modelData
+                                            readonly property bool selected: index === playbackController.selectedLyricsIndex
+
+                                            width: ListView.view ? ListView.view.width : 280
+                                            implicitHeight: candCol.implicitHeight + Theme.px(12)
+                                            radius: Theme.radiusControl
+                                            color: candCard.selected
+                                                   ? Theme.accentSubtle
+                                                   : (candMouse.containsMouse ? Theme.hoverOverlayStrong : Theme.bgSurface)
+                                            border.width: candCard.selected ? 1 : 0
+                                            border.color: Theme.accentOutline
+
+                                            ColumnLayout {
+                                                id: candCol
+                                                anchors.fill: parent
+                                                anchors.margins: Theme.px(8)
+                                                spacing: 2
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: Theme.px(6)
+
+                                                    Controls.Label {
+                                                        Layout.fillWidth: true
+                                                        text: candCard.modelData.trackName || i18n("Lyrics")
+                                                        color: candCard.selected ? Theme.accent : Theme.textPrimary
+                                                        font.pixelSize: Theme.fontSm
+                                                        font.weight: Font.DemiBold
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    Rectangle {
+                                                        implicitWidth: candBadgeLbl.implicitWidth + Theme.px(10)
+                                                        implicitHeight: Theme.px(16)
+                                                        radius: Theme.radiusPill
+                                                        color: candCard.modelData.synced
+                                                               ? Theme.withAlpha(Theme.accent, 0.22)
+                                                               : Theme.glassElevated
+
+                                                        Controls.Label {
+                                                            id: candBadgeLbl
+                                                            anchors.centerIn: parent
+                                                            text: candCard.modelData.synced ? i18n("Synced") : i18n("Plain")
+                                                            color: candCard.modelData.synced ? Theme.accent : Theme.textSecondary
+                                                            font.pixelSize: Math.max(9, Theme.px(10))
+                                                            font.weight: Font.Bold
+                                                        }
+                                                    }
+                                                }
+
+                                                Controls.Label {
+                                                    Layout.fillWidth: true
+                                                    text: {
+                                                        const parts = []
+                                                        if (candCard.modelData.artistName) parts.push(candCard.modelData.artistName)
+                                                        if (candCard.modelData.albumName) parts.push(candCard.modelData.albumName)
+                                                        if (candCard.modelData.durationText) parts.push(candCard.modelData.durationText)
+                                                        parts.push(i18n("%1 lines", candCard.modelData.lineCount || 0))
+                                                        if (candCard.modelData.source) parts.push(candCard.modelData.source)
+                                                        return parts.join(" • ")
+                                                    }
+                                                    color: Theme.textSecondary
+                                                    font.pixelSize: Theme.fontXs
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: candMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    playbackController.selectLyricsCandidate(candCard.index)
+                                                    root.lyricsPickerOpen = false
+                                                }
+                                            }
                                         }
                                     }
                                 }

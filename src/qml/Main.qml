@@ -65,6 +65,12 @@ Kirigami.ApplicationWindow {
 
     Binding {
         target: Theme
+        property: "playerBarIconScale"
+        value: Math.max(0.75, Math.min(1.50, ytmSettings.playerBarIconScale))
+    }
+
+    Binding {
+        target: Theme
         property: "themePreset"
         value: ytmSettings.themePreset
     }

@@ -105,6 +105,24 @@
       <label>Keep Shuffle looping within the current playlist instead of starting Autoplay Radio</label>
       <default>true</default>
     </entry>
+    <entry name="ShowRemainingTime" type="Bool">
+      <label>Show remaining track time instead of total duration in the player bar</label>
+      <default>false</default>
+    </entry>
+    <entry name="PlayerBarIconScale" type="Double">
+      <label>Scale multiplier for bottom player bar icons and controls</label>
+      <default>1.0</default>
+      <min>0.75</min>
+      <max>1.50</max>
+    </entry>
+    <entry name="DiscordRichPresence" type="Bool">
+      <label>Broadcast currently playing song to Discord or Vesktop via Rich Presence IPC</label>
+      <default>true</default>
+    </entry>
+    <entry name="DiscordClientId" type="String">
+      <label>Discord Application Client ID for Rich Presence</label>
+      <default>463151177836658699</default>
+    </entry>
   </group>
   <group name="Diagnostics">
     <entry name="YtDlpPath" type="String">

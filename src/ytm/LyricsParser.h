@@ -17,6 +17,10 @@ public:
 
     static QString normalizeTrackTitle(const QString &rawTitle);
     static QString normalizeArtistName(const QString &rawArtist);
+    static QList<LyricsCandidate> rankLrcLibResults(const QJsonArray &candidates,
+                                                    const QString &targetTitle,
+                                                    const QString &targetArtist,
+                                                    int targetDurationSeconds);
     static LyricsData selectBestLrcLibResult(const QJsonArray &candidates,
                                              const QString &targetTitle,
                                              const QString &targetArtist,

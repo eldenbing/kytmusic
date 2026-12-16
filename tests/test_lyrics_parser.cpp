@@ -143,6 +143,59 @@ private slots:
         QCOMPARE(LyricsParser::normalizeTrackTitle(QStringLiteral("Power (Audio Only) (With Lyrics)")),
                  QStringLiteral("Power"));
     }
+
+    void testRejectsTvSizeAndSparseLyricsAndRanksAllCandidates()
+    {
+        const QJsonArray candidates{
+            QJsonObject{
+                {QStringLiteral("id"), 101},
+                {QStringLiteral("trackName"), QStringLiteral("Cruel Angel's Thesis (TV Size)")},
+                {QStringLiteral("artistName"), QStringLiteral("Yoko Takahashi")},
+                {QStringLiteral("albumName"), QStringLiteral("Neon Genesis Evangelion (Opening)")},
+                {QStringLiteral("duration"), 90},
+                {QStringLiteral("syncedLyrics"), QStringLiteral("[00:05.00]Zankoku na tenshi\n[00:15.00]Short edit")},
+            },
+            QJsonObject{
+                {QStringLiteral("id"), 102},
+                {QStringLiteral("trackName"), QStringLiteral("Cruel Angel's Thesis")},
+                {QStringLiteral("artistName"), QStringLiteral("Yoko Takahashi")},
+                {QStringLiteral("duration"), 245},
+                {QStringLiteral("syncedLyrics"), QStringLiteral("[00:05.00]Line 1\n[02:30.00]Huge 145s hole\n[02:40.00]Ends too early")},
+            },
+            QJsonObject{
+                {QStringLiteral("id"), 103},
+                {QStringLiteral("trackName"), QStringLiteral("Cruel Angel's Thesis")},
+                {QStringLiteral("artistName"), QStringLiteral("Yoko Takahashi")},
+                {QStringLiteral("albumName"), QStringLiteral("Neon Genesis Evangelion")},
+                {QStringLiteral("duration"), 246},
+                {QStringLiteral("syncedLyrics"),
+                 QStringLiteral("[00:05.00]Line 1\n[00:25.00]Line 2\n[00:50.00]Line 3\n[01:20.00]Line 4\n"
+                                "[01:55.00]Line 5\n[02:30.00]Line 6\n[03:05.00]Line 7\n[03:45.00]Line 8")},
+            },
+            // Duplicate id should be ignored
+            QJsonObject{
+                {QStringLiteral("id"), 103},
+                {QStringLiteral("trackName"), QStringLiteral("Cruel Angel's Thesis")},
+                {QStringLiteral("artistName"), QStringLiteral("Yoko Takahashi")},
+                {QStringLiteral("duration"), 246},
+                {QStringLiteral("syncedLyrics"), QStringLiteral("[00:05.00]Duplicate")},
+            },
+        };
+
+        const QList<LyricsCandidate> ranked = LyricsParser::rankLrcLibResults(
+            candidates, QStringLiteral("Cruel Angel's Thesis"), QStringLiteral("Yoko Takahashi"), 245);
+        QCOMPARE(ranked.size(), 3);
+        QCOMPARE(ranked.at(0).id, qint64(103));
+        QCOMPARE(ranked.at(1).id, qint64(102));
+        QCOMPARE(ranked.at(2).id, qint64(101));
+        QVERIFY(ranked.at(0).score > ranked.at(1).score);
+        QVERIFY(ranked.at(2).score < 0);
+
+        const LyricsData best = LyricsParser::selectBestLrcLibResult(
+            candidates, QStringLiteral("Cruel Angel's Thesis"), QStringLiteral("Yoko Takahashi"), 245);
+        QVERIFY(best.synced);
+        QCOMPARE(best.lines.size(), 8);
+    }
 };
 
 QTEST_MAIN(TestLyricsParser)

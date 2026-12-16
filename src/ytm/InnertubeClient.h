@@ -26,7 +26,7 @@ public:
     using SuggestionsCallback = std::function<void(const QList<SearchSuggestion> &, const QString &error)>;
     using BrowseCallback = std::function<void(const BrowseDetailData &, const QString &error)>;
     using NextCallback = std::function<void(const NextQueueData &, const QString &error)>;
-    using LyricsCallback = std::function<void(const LyricsData &, const QString &error)>;
+    using LyricsCallback = std::function<void(const LyricsLookupResult &, const QString &error)>;
     using CreditsCallback = std::function<void(const CreditsData &, const QString &error)>;
     using MutationCallback = std::function<void(bool ok, const QString &resultId, const QString &error)>;
 
@@ -41,7 +41,12 @@ public:
                    const QString &continuation,
                    NextCallback cb);
     void fetchLyrics(const TrackItem &track, const QString &lyricsBrowseId, LyricsCallback cb);
-    void searchLyricsManual(const QString &title, const QString &artist, int durationSeconds, LyricsCallback cb);
+    void searchLyricsManual(const QString &title,
+                            const QString &artist,
+                            int durationSeconds,
+                            const LyricsData &fallbackLyrics,
+                            bool collectAll,
+                            LyricsCallback cb);
     void fetchCredits(const QString &creditsBrowseId, CreditsCallback cb);
 
     void rateTrack(const QString &videoId, const QString &rating, MutationCallback cb);
@@ -77,7 +82,10 @@ private:
                        const QJsonObject &body,
                        const QString &continuation,
                        JsonCallback cb);
-    void fetchLrcLib(const TrackItem &track, LyricsData fallbackLyrics, LyricsCallback cb);
+    void fetchLrcLib(const TrackItem &track,
+                     LyricsData fallbackLyrics,
+                     bool collectAll,
+                     LyricsCallback cb);
     QJsonObject buildContext() const;
 
     friend class TestLyricsParser;

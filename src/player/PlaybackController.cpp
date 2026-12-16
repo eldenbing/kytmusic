@@ -670,24 +670,52 @@ void PlaybackController::fetchNextMetadataForTrack(const TrackItem &track)
                      });
 }
 
+QVariantList PlaybackController::lyricsCandidatesVariant() const
+{
+    QVariantList out;
+    out.reserve(m_lyricsCandidates.size());
+    for (const auto &c : m_lyricsCandidates) {
+        out.append(c.toVariantMap());
+    }
+    return out;
+}
+
 void PlaybackController::loadLyricsForTrack(const TrackItem &track)
 {
     m_lyrics = LyricsData{};
+    m_ytmFallbackLyrics = LyricsData{};
+    m_lyricsCandidates.clear();
+    m_selectedLyricsIndex = -1;
     m_lyricsSearching = false;
     m_lyricsStatusMessage.clear();
     m_activeLyricIndex = -1;
     emit lyricsChanged();
     emit activeLyricIndexChanged();
 
-    m_ytm->fetchLyrics(track, m_lyricsBrowseId, [this, track](const LyricsData &data, const QString &) {
+    m_ytm->fetchLyrics(track, m_lyricsBrowseId, [this, track](const LyricsLookupResult &res, const QString &) {
         if (m_activeVideoId != track.videoId) {
             return;
         }
-        m_lyrics = data;
+        m_lyrics = res.selected;
+        m_lyricsCandidates = res.candidates;
+        m_selectedLyricsIndex = -1;
+        for (const auto &c : m_lyricsCandidates) {
+            if (c.id == -1) {
+                m_ytmFallbackLyrics = c.data;
+                break;
+            }
+        }
+        for (int i = 0; i < m_lyricsCandidates.size(); ++i) {
+            if (m_lyricsCandidates.at(i).data.source == m_lyrics.source
+                && m_lyricsCandidates.at(i).data.lines == m_lyrics.lines) {
+                m_selectedLyricsIndex = i;
+                break;
+            }
+        }
         m_lyricsSearching = false;
         m_lyricsStatusMessage.clear();
-        m_activeLyricIndex = data.synced
-                                 ? LyricsParser::activeLineIndex(data.lines, static_cast<int>(m_mpv->position() * 1000.0))
+        m_activeLyricIndex = m_lyrics.synced
+                                 ? LyricsParser::activeLineIndex(m_lyrics.lines, static_cast<int>(m_mpv->position() * 1000.0))
                                  : -1;
         emit lyricsChanged();
         emit activeLyricIndexChanged();
@@ -706,17 +734,28 @@ void PlaybackController::searchLyricsManually(const QString &title, const QStrin
     m_lyricsStatusMessage.clear();
     emit lyricsChanged();
 
-    m_ytm->searchLyricsManual(cleanTitle, artist.trimmed(), track.durationSeconds,
-                              [this, targetId](const LyricsData &data, const QString &err) {
+    m_ytm->searchLyricsManual(cleanTitle, artist.trimmed(), track.durationSeconds, m_ytmFallbackLyrics, true,
+                              [this, targetId](const LyricsLookupResult &res, const QString &err) {
                                   if (!targetId.isEmpty() && m_activeVideoId != targetId) {
                                       return;
                                   }
                                   m_lyricsSearching = false;
-                                  if (!data.lines.isEmpty()) {
-                                      m_lyrics = data;
+                                  if (!res.candidates.isEmpty()) {
+                                      m_lyricsCandidates = res.candidates;
+                                  }
+                                  if (!res.selected.lines.isEmpty()) {
+                                      m_lyrics = res.selected;
+                                      m_selectedLyricsIndex = -1;
+                                      for (int i = 0; i < m_lyricsCandidates.size(); ++i) {
+                                          if (m_lyricsCandidates.at(i).data.source == m_lyrics.source
+                                              && m_lyricsCandidates.at(i).data.lines == m_lyrics.lines) {
+                                              m_selectedLyricsIndex = i;
+                                              break;
+                                          }
+                                      }
                                       m_lyricsStatusMessage.clear();
-                                      m_activeLyricIndex = data.synced
-                                                               ? LyricsParser::activeLineIndex(data.lines, static_cast<int>(m_mpv->position() * 1000.0))
+                                      m_activeLyricIndex = m_lyrics.synced
+                                                               ? LyricsParser::activeLineIndex(m_lyrics.lines, static_cast<int>(m_mpv->position() * 1000.0))
                                                                : -1;
                                   } else {
                                       m_lyricsStatusMessage = err.isEmpty()
@@ -726,6 +765,54 @@ void PlaybackController::searchLyricsManually(const QString &title, const QStrin
                                   emit lyricsChanged();
                                   emit activeLyricIndexChanged();
                               });
+}
+
+void PlaybackController::fetchLyricsAlternatives()
+{
+    const TrackItem track = currentTrack();
+    if (!track.isValid() || !m_ytm || m_lyricsSearching) {
+        return;
+    }
+    const QString targetId = track.videoId;
+    m_lyricsSearching = true;
+    m_lyricsStatusMessage.clear();
+    emit lyricsChanged();
+
+    m_ytm->searchLyricsManual(track.title, track.artistDisplay(), track.durationSeconds, m_ytmFallbackLyrics, true,
+                              [this, targetId](const LyricsLookupResult &res, const QString &) {
+                                  if (m_activeVideoId != targetId) {
+                                      return;
+                                  }
+                                  m_lyricsSearching = false;
+                                  if (!res.candidates.isEmpty()) {
+                                      m_lyricsCandidates = res.candidates;
+                                      m_selectedLyricsIndex = -1;
+                                      for (int i = 0; i < m_lyricsCandidates.size(); ++i) {
+                                          if (m_lyricsCandidates.at(i).data.source == m_lyrics.source
+                                              && m_lyricsCandidates.at(i).data.lines == m_lyrics.lines) {
+                                              m_selectedLyricsIndex = i;
+                                              break;
+                                          }
+                                      }
+                                  }
+                                  emit lyricsChanged();
+                              });
+}
+
+void PlaybackController::selectLyricsCandidate(int index)
+{
+    if (index < 0 || index >= m_lyricsCandidates.size()) {
+        return;
+    }
+    const LyricsCandidate &cand = m_lyricsCandidates.at(index);
+    m_lyrics = cand.data;
+    m_selectedLyricsIndex = index;
+    m_lyricsStatusMessage.clear();
+    m_activeLyricIndex = m_lyrics.synced
+                             ? LyricsParser::activeLineIndex(m_lyrics.lines, static_cast<int>(m_mpv->position() * 1000.0))
+                             : -1;
+    emit lyricsChanged();
+    emit activeLyricIndexChanged();
 }
 
 void PlaybackController::ensureCurrentTrackMetadataLoaded()

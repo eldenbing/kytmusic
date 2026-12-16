@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 import org.kde.kytmusic 1.0
 import "components"
@@ -154,8 +155,8 @@ Rectangle {
         property bool active: false
         property bool enabledBtn: true
         property color iconColor: active ? Theme.accent : (btnMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
-        property int size: Theme.px(32)
-        property int iconSize: Theme.iconMd
+        property int size: Math.max(24, Math.round(Theme.barPx(32) / 2) * 2)
+        property int iconSize: Math.max(12, Math.round(Theme.barPx(16) / 2) * 2)
 
         signal clicked()
 
@@ -311,15 +312,70 @@ Rectangle {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 2
 
-                BarIconButton {
-                    iconName: playbackController.currentTrack.likeStatus === "DISLIKE" ? "rating-unrated" : "handoff"
-                    iconColor: playbackController.currentTrack.likeStatus === "DISLIKE" ? Theme.danger : Theme.textSecondary
-                    tooltipText: i18n("Dislike")
-                    onClicked: {
-                        const cur = playbackController.currentTrack.likeStatus
-                        playbackController.setTrackRating(playbackController.currentTrack.videoId,
-                                                        cur === "DISLIKE" ? "INDIFFERENT" : "DISLIKE")
+                // Dislike button using custom crisp thumbs-down Shape (avoids missing "handoff" icon)
+                Item {
+                    id: dislikeBtn
+                    readonly property bool isDisliked: playbackController.currentTrack.likeStatus === "DISLIKE"
+                    readonly property color iconTint: isDisliked
+                                                     ? Theme.danger
+                                                     : (dislikeMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+                    readonly property int btnSize: Math.max(24, Math.round(Theme.barPx(32) / 2) * 2)
+                    readonly property int iconDim: Math.max(12, Math.round(Theme.barPx(16) / 2) * 2)
+
+                    implicitWidth: btnSize
+                    implicitHeight: btnSize
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.radiusPill
+                        color: dislikeBtn.isDisliked
+                               ? Theme.withAlpha(Theme.danger, 0.16)
+                               : (dislikeMouse.containsMouse ? Theme.hoverOverlayStrong : "transparent")
+                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
                     }
+
+                    Item {
+                        anchors.centerIn: parent
+                        width: dislikeBtn.iconDim
+                        height: dislikeBtn.iconDim
+
+                        Shape {
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            transform: Scale {
+                                origin.x: 0
+                                origin.y: 0
+                                xScale: dislikeBtn.iconDim / 24.0
+                                yScale: dislikeBtn.iconDim / 24.0
+                            }
+
+                            ShapePath {
+                                strokeColor: dislikeBtn.iconTint
+                                strokeWidth: dislikeBtn.isDisliked ? 0.8 : 1.7
+                                fillColor: dislikeBtn.isDisliked ? Theme.danger : "transparent"
+                                joinStyle: ShapePath.RoundJoin
+                                PathSvg {
+                                    path: "M15 3H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.59-6.59c.36-.36.58-.86.58-1.41V5c0-1.1-.9-2-2-2z M19 3h4v12h-4z"
+                                }
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        id: dislikeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            const cur = playbackController.currentTrack.likeStatus
+                            playbackController.setTrackRating(playbackController.currentTrack.videoId,
+                                                            cur === "DISLIKE" ? "INDIFFERENT" : "DISLIKE")
+                        }
+                    }
+
+                    Controls.ToolTip.text: dislikeBtn.isDisliked ? i18n("Remove dislike") : i18n("Dislike")
+                    Controls.ToolTip.visible: dislikeMouse.containsMouse
+                    Controls.ToolTip.delay: 400
                 }
 
                 BarIconButton {
@@ -360,11 +416,15 @@ Rectangle {
                 onClicked: playbackController.previous()
             }
 
-            // Circular Theme.accent Play/Pause Button (scaled, soft accent glow)
+            // Circular Theme.accent Play/Pause Button (even integer dimensions, optically centered)
             Item {
                 id: playPauseBtn
-                Layout.preferredWidth: Theme.px(42)
-                Layout.preferredHeight: Theme.px(42)
+                readonly property int btnSize: Math.max(32, Math.round(Theme.barPx(42) / 2) * 2)
+                readonly property int iconDim: Math.max(14, Math.round(Theme.barPx(18) / 2) * 2)
+                readonly property bool isBusy: playbackController.resolving || mpvController.playbackState === MpvController.Loading
+
+                Layout.preferredWidth: btnSize
+                Layout.preferredHeight: btnSize
                 opacity: playbackController.hasTrack ? 1.0 : 0.45
 
                 Kirigami.ShadowedRectangle {
@@ -384,14 +444,55 @@ Rectangle {
 
                 Kirigami.Icon {
                     anchors.centerIn: parent
-                    width: Theme.px(20)
-                    height: Theme.px(20)
+                    visible: playPauseBtn.isBusy
+                    width: playPauseBtn.iconDim
+                    height: playPauseBtn.iconDim
                     color: Theme.onAccent
-                    source: {
-                        if (playbackController.resolving || mpvController.playbackState === MpvController.Loading) {
-                            return "view-refresh"
-                        }
-                        return mpvController.playing ? "media-playback-pause" : "media-playback-start"
+                    source: "view-refresh"
+                }
+
+                // Centered crisp pause bars
+                Row {
+                    anchors.centerIn: parent
+                    visible: !playPauseBtn.isBusy && mpvController.playing
+                    readonly property int barW: Math.max(3, Math.round(playPauseBtn.iconDim * 0.22))
+                    readonly property int barH: Math.max(10, Math.round(playPauseBtn.iconDim * 0.72 / 2) * 2)
+                    spacing: Math.max(3, Math.round(playPauseBtn.iconDim * 0.20))
+
+                    Rectangle {
+                        width: parent.barW
+                        height: parent.barH
+                        radius: Math.max(1, Math.floor(parent.barW / 3))
+                        color: Theme.onAccent
+                    }
+                    Rectangle {
+                        width: parent.barW
+                        height: parent.barH
+                        radius: Math.max(1, Math.floor(parent.barW / 3))
+                        color: Theme.onAccent
+                    }
+                }
+
+                // Optically centered Play triangle (nudged right so triangle centroid aligns with circle center)
+                Shape {
+                    visible: !playPauseBtn.isBusy && !mpvController.playing
+                    readonly property int triW: Math.max(10, Math.round(playPauseBtn.iconDim * 0.68))
+                    readonly property int triH: Math.max(12, Math.round(playPauseBtn.iconDim * 0.78 / 2) * 2)
+                    width: triW
+                    height: triH
+                    x: Math.round((playPauseBtn.btnSize - triW) / 2.0 + triW * 0.14)
+                    y: Math.round((playPauseBtn.btnSize - triH) / 2.0)
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        strokeWidth: 0
+                        strokeColor: "transparent"
+                        fillColor: Theme.onAccent
+                        startX: 0
+                        startY: 0
+                        PathLine { x: width; y: height / 2.0 }
+                        PathLine { x: 0; y: height }
+                        PathLine { x: 0; y: 0 }
                     }
                 }
 
@@ -425,11 +526,41 @@ Rectangle {
                 onClicked: queueManager.cycleRepeatMode()
             }
 
-            Controls.Label {
-                Layout.preferredWidth: Theme.px(44)
-                text: root.formatTime(mpvController.duration)
-                color: Theme.textSecondary
-                font.pixelSize: Theme.fontXs
+            Item {
+                Layout.preferredWidth: Theme.px(48)
+                Layout.preferredHeight: Theme.px(24)
+
+                readonly property real activePos: seekSlider.pressed ? seekSlider.value : mpvController.position
+                readonly property bool showRem: ytmSettings.showRemainingTime && mpvController.duration > 0
+
+                Controls.Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    text: parent.showRem
+                          ? ("-" + root.formatTime(Math.max(0, mpvController.duration - parent.activePos)))
+                          : root.formatTime(mpvController.duration)
+                    color: durMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                    font.pixelSize: Theme.fontXs
+                    elide: Text.ElideRight
+                }
+
+                MouseArea {
+                    id: durMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        ytmSettings.showRemainingTime = !ytmSettings.showRemainingTime
+                        ytmSettings.save()
+                    }
+                }
+
+                Controls.ToolTip.text: parent.showRem
+                                        ? i18n("Showing remaining time — click for total duration")
+                                        : i18n("Showing total duration — click for remaining time")
+                Controls.ToolTip.visible: durMouse.containsMouse
+                Controls.ToolTip.delay: 400
             }
         }
 

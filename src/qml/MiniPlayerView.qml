@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 import org.kde.kytmusic 1.0
 import "components"
@@ -250,10 +251,31 @@ Item {
                     font.pixelSize: Theme.fontXs
                 }
                 Item { Layout.fillWidth: true }
-                Controls.Label {
-                    text: root.formatTime(mpvController.duration)
-                    color: Theme.textMuted
-                    font.pixelSize: Theme.fontXs
+                Item {
+                    implicitWidth: miniDurLbl.implicitWidth
+                    implicitHeight: miniDurLbl.implicitHeight
+                    readonly property real activePos: miniSlider.pressed ? miniSlider.value : mpvController.position
+                    readonly property bool showRem: ytmSettings.showRemainingTime && mpvController.duration > 0
+
+                    Controls.Label {
+                        id: miniDurLbl
+                        text: parent.showRem
+                              ? ("-" + root.formatTime(Math.max(0, mpvController.duration - parent.activePos)))
+                              : root.formatTime(mpvController.duration)
+                        color: miniDurMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                        font.pixelSize: Theme.fontXs
+                    }
+
+                    MouseArea {
+                        id: miniDurMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            ytmSettings.showRemainingTime = !ytmSettings.showRemainingTime
+                            ytmSettings.save()
+                        }
+                    }
                 }
             }
         }
@@ -292,23 +314,62 @@ Item {
             }
 
             Item {
-                Layout.preferredWidth: Theme.px(46)
-                Layout.preferredHeight: Theme.px(46)
+                id: miniPlayBtn
+                readonly property int btnSize: Math.max(36, Math.round(Theme.px(46) / 2) * 2)
+                readonly property int iconDim: Math.max(16, Math.round(Theme.px(20) / 2) * 2)
+
+                Layout.preferredWidth: btnSize
+                Layout.preferredHeight: btnSize
                 opacity: playbackController.hasTrack ? 1.0 : 0.45
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 23
+                    radius: width / 2
                     color: miniPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
                     Behavior on color { ColorAnimation { duration: Theme.durFast } }
                 }
 
-                Kirigami.Icon {
+                Row {
                     anchors.centerIn: parent
-                    width: 22
-                    height: 22
-                    color: Theme.onAccent
-                    source: mpvController.playing ? "media-playback-pause" : "media-playback-start"
+                    visible: mpvController.playing
+                    readonly property int barW: Math.max(3, Math.round(miniPlayBtn.iconDim * 0.22))
+                    readonly property int barH: Math.max(12, Math.round(miniPlayBtn.iconDim * 0.72 / 2) * 2)
+                    spacing: Math.max(3, Math.round(miniPlayBtn.iconDim * 0.20))
+
+                    Rectangle {
+                        width: parent.barW
+                        height: parent.barH
+                        radius: Math.max(1, Math.floor(parent.barW / 3))
+                        color: Theme.onAccent
+                    }
+                    Rectangle {
+                        width: parent.barW
+                        height: parent.barH
+                        radius: Math.max(1, Math.floor(parent.barW / 3))
+                        color: Theme.onAccent
+                    }
+                }
+
+                Shape {
+                    visible: !mpvController.playing
+                    readonly property int triW: Math.max(11, Math.round(miniPlayBtn.iconDim * 0.68))
+                    readonly property int triH: Math.max(14, Math.round(miniPlayBtn.iconDim * 0.78 / 2) * 2)
+                    width: triW
+                    height: triH
+                    x: Math.round((miniPlayBtn.btnSize - triW) / 2.0 + triW * 0.14)
+                    y: Math.round((miniPlayBtn.btnSize - triH) / 2.0)
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        strokeWidth: 0
+                        strokeColor: "transparent"
+                        fillColor: Theme.onAccent
+                        startX: 0
+                        startY: 0
+                        PathLine { x: width; y: height / 2.0 }
+                        PathLine { x: 0; y: height }
+                        PathLine { x: 0; y: 0 }
+                    }
                 }
 
                 MouseArea {

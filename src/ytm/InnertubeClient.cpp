@@ -14,6 +14,7 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QRandomGenerator>
+#include <QSet>
 #include <QUrl>
 #include <QUrlQuery>
 #include <memory>
@@ -34,28 +35,26 @@ struct LrcLibLookupState {
     QString cleanAlbum;
     QUrl exactUrl;
     bool searchAlreadyBroadQ = false;
+    bool collectAll = false;
     LyricsData fallbackLyrics;
-    LyricsData bestPlain;
+    QJsonArray collectedObjects;
+    QSet<qint64> seenIds;
     InnertubeClient::LyricsCallback cb;
 };
 
-LyricsData parseSingleLrcLibObject(const QJsonObject &obj)
+void appendUniqueLrcLibObject(LrcLibLookupState &state, const QJsonObject &obj)
 {
-    if (obj.value(QStringLiteral("instrumental")).toBool()) {
-        return LyricsData{};
+    if (obj.isEmpty() || obj.value(QStringLiteral("instrumental")).toBool()) {
+        return;
     }
-    const QString synced = obj.value(QStringLiteral("syncedLyrics")).toString().trimmed();
-    if (!synced.isEmpty()) {
-        LyricsData parsed = LyricsParser::parseLrc(synced, QStringLiteral("LRCLIB (Synced)"));
-        if (parsed.synced && !parsed.lines.isEmpty()) {
-            return parsed;
+    const qint64 id = static_cast<qint64>(obj.value(QStringLiteral("id")).toDouble(0.0));
+    if (id > 0) {
+        if (state.seenIds.contains(id)) {
+            return;
         }
+        state.seenIds.insert(id);
     }
-    const QString plain = obj.value(QStringLiteral("plainLyrics")).toString().trimmed();
-    if (!plain.isEmpty()) {
-        return LyricsParser::parsePlain(plain, QStringLiteral("LRCLIB"));
-    }
-    return LyricsData{};
+    state.collectedObjects.append(obj);
 }
 
 void finishLrcLibLookup(const std::shared_ptr<LrcLibLookupState> &state)
@@ -63,12 +62,55 @@ void finishLrcLibLookup(const std::shared_ptr<LrcLibLookupState> &state)
     if (!state || !state->cb) {
         return;
     }
+
+    const QList<LyricsCandidate> ranked = LyricsParser::rankLrcLibResults(
+        state->collectedObjects, state->cleanTitle, state->cleanArtist, state->track.durationSeconds);
+
+    LyricsLookupResult result;
+    const bool hasStrongMatch = !ranked.isEmpty() && ranked.first().score > 0;
+    const bool hasGoodSynced = hasStrongMatch && ranked.first().synced;
+
+    QList<LyricsCandidate> candidates;
+    for (const auto &c : ranked) {
+        if (c.score > -200) {
+            candidates.append(c);
+        }
+    }
+
+    if (hasGoodSynced) {
+        result.selected = ranked.first().data;
+    } else if (!state->fallbackLyrics.lines.isEmpty()) {
+        result.selected = state->fallbackLyrics;
+    } else if (hasStrongMatch) {
+        result.selected = ranked.first().data;
+    }
+
     if (!state->fallbackLyrics.lines.isEmpty()) {
-        state->cb(state->fallbackLyrics, QString());
-    } else if (!state->bestPlain.lines.isEmpty()) {
-        state->cb(state->bestPlain, QString());
+        LyricsCandidate ytmCand;
+        ytmCand.id = -1;
+        ytmCand.trackName = state->track.title;
+        ytmCand.artistName = state->track.artistDisplay();
+        ytmCand.albumName = state->track.album.title;
+        ytmCand.durationSeconds = state->track.durationSeconds;
+        ytmCand.synced = state->fallbackLyrics.synced;
+        ytmCand.source = state->fallbackLyrics.source.isEmpty()
+                             ? QStringLiteral("YouTube Music")
+                             : state->fallbackLyrics.source;
+        ytmCand.score = 1000;
+        ytmCand.data = state->fallbackLyrics;
+
+        if (hasGoodSynced) {
+            candidates.append(ytmCand);
+        } else {
+            candidates.prepend(ytmCand);
+        }
+    }
+
+    result.candidates = std::move(candidates);
+    if (!result.selected.lines.isEmpty()) {
+        state->cb(result, QString());
     } else {
-        state->cb(LyricsData{}, QStringLiteral("No lyrics found."));
+        state->cb(result, QStringLiteral("No lyrics found."));
     }
 }
 
@@ -415,9 +457,9 @@ void InnertubeClient::fetchLyrics(const TrackItem &track, const QString &lyricsB
     const bool useLrcLib = KytMusicSettings::self()->lrcLibFallback();
     if (lyricsBrowseId.isEmpty()) {
         if (useLrcLib) {
-            fetchLrcLib(track, LyricsData{}, std::move(cb));
+            fetchLrcLib(track, LyricsData{}, false, std::move(cb));
         } else {
-            cb(LyricsData{}, QStringLiteral("Lyrics unavailable for this track."));
+            cb(LyricsLookupResult{}, QStringLiteral("Lyrics unavailable for this track."));
         }
         return;
     }
@@ -431,17 +473,41 @@ void InnertubeClient::fetchLyrics(const TrackItem &track, const QString &lyricsB
                           ytmLyrics = InnertubeParser::parseLyrics(root);
                       }
                       if (ytmLyrics.synced && !ytmLyrics.lines.isEmpty()) {
-                          cb(ytmLyrics, QString());
+                          LyricsLookupResult res;
+                          res.selected = ytmLyrics;
+                          LyricsCandidate cand;
+                          cand.id = -1;
+                          cand.trackName = track.title;
+                          cand.artistName = track.artistDisplay();
+                          cand.albumName = track.album.title;
+                          cand.durationSeconds = track.durationSeconds;
+                          cand.synced = true;
+                          cand.source = ytmLyrics.source;
+                          cand.data = ytmLyrics;
+                          res.candidates.append(cand);
+                          cb(res, QString());
                           return;
                       }
                       if (useLrcLib && self) {
-                          self->fetchLrcLib(track, std::move(ytmLyrics), std::move(cb));
+                          self->fetchLrcLib(track, std::move(ytmLyrics), false, std::move(cb));
                           return;
                       }
                       if (!ytmLyrics.lines.isEmpty()) {
-                          cb(ytmLyrics, QString());
+                          LyricsLookupResult res;
+                          res.selected = ytmLyrics;
+                          LyricsCandidate cand;
+                          cand.id = -1;
+                          cand.trackName = track.title;
+                          cand.artistName = track.artistDisplay();
+                          cand.albumName = track.album.title;
+                          cand.durationSeconds = track.durationSeconds;
+                          cand.synced = false;
+                          cand.source = ytmLyrics.source;
+                          cand.data = ytmLyrics;
+                          res.candidates.append(cand);
+                          cb(res, QString());
                       } else {
-                          cb(LyricsData{}, err.isEmpty() ? QStringLiteral("No lyrics available.") : err);
+                          cb(LyricsLookupResult{}, err.isEmpty() ? QStringLiteral("No lyrics available.") : err);
                       }
                   });
 }
@@ -463,18 +529,25 @@ void InnertubeClient::fetchCredits(const QString &creditsBrowseId, CreditsCallba
                   });
 }
 
-void InnertubeClient::fetchLrcLib(const TrackItem &track, LyricsData fallbackLyrics, LyricsCallback cb)
+void InnertubeClient::fetchLrcLib(const TrackItem &track,
+                                  LyricsData fallbackLyrics,
+                                  bool collectAll,
+                                  LyricsCallback cb)
 {
     if (track.title.trimmed().isEmpty()) {
-        finishLrcLibLookup(std::make_shared<LrcLibLookupState>(LrcLibLookupState{
-            track, QString(), QString(), QString(), QString(), QUrl(), false, std::move(fallbackLyrics), LyricsData{}, std::move(cb)
-        }));
+        auto emptyState = std::make_shared<LrcLibLookupState>();
+        emptyState->track = track;
+        emptyState->fallbackLyrics = std::move(fallbackLyrics);
+        emptyState->collectAll = collectAll;
+        emptyState->cb = std::move(cb);
+        finishLrcLibLookup(emptyState);
         return;
     }
 
     auto state = std::make_shared<LrcLibLookupState>();
     state->track = track;
     state->fallbackLyrics = std::move(fallbackLyrics);
+    state->collectAll = collectAll;
     state->cb = std::move(cb);
 
     QString rawTitle = track.title.trimmed();
@@ -541,20 +614,36 @@ void InnertubeClient::fetchLrcLib(const TrackItem &track, LyricsData fallbackLyr
 
             if (reply->error() == QNetworkReply::NoError) {
                 const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-                LyricsData candidate;
                 if (step <= 2 && doc.isObject()) {
-                    candidate = parseSingleLrcLibObject(doc.object());
+                    appendUniqueLrcLibObject(*state, doc.object());
                 } else if (step >= 3 && doc.isArray()) {
-                    candidate = LyricsParser::selectBestLrcLibResult(
-                        doc.array(), state->cleanTitle, state->cleanArtist, state->track.durationSeconds);
+                    const QJsonArray arr = doc.array();
+                    for (const auto &val : arr) {
+                        if (val.isObject()) {
+                            appendUniqueLrcLibObject(*state, val.toObject());
+                        }
+                    }
                 }
 
-                if (candidate.synced && !candidate.lines.isEmpty()) {
-                    state->cb(candidate, QString());
-                    return;
-                }
-                if (!candidate.lines.isEmpty() && state->bestPlain.lines.isEmpty()) {
-                    state->bestPlain = candidate;
+                const QList<LyricsCandidate> ranked = LyricsParser::rankLrcLibResults(
+                    state->collectedObjects, state->cleanTitle, state->cleanArtist, state->track.durationSeconds);
+
+                if (step <= 2) {
+                    // Only stop early on exact /api/get when score confirms full synced match and caller didn't request alternatives.
+                    if (!state->collectAll && !ranked.isEmpty()
+                        && ranked.first().synced && ranked.first().score >= 720) {
+                        finishLrcLibLookup(state);
+                        return;
+                    }
+                } else {
+                    if (state->collectAll && !ranked.isEmpty()) {
+                        finishLrcLibLookup(state);
+                        return;
+                    }
+                    if (!ranked.isEmpty() && ranked.first().synced && ranked.first().score > 0) {
+                        finishLrcLibLookup(state);
+                        return;
+                    }
                 }
             }
 
@@ -562,12 +651,14 @@ void InnertubeClient::fetchLrcLib(const TrackItem &track, LyricsData fallbackLyr
         });
     };
 
-    (*runStep)(1);
+    (*runStep)(collectAll ? 3 : 1);
 }
 
 void InnertubeClient::searchLyricsManual(const QString &title,
                                          const QString &artist,
                                          int durationSeconds,
+                                         const LyricsData &fallbackLyrics,
+                                         bool collectAll,
                                          LyricsCallback cb)
 {
     TrackItem queryTrack;
@@ -576,7 +667,7 @@ void InnertubeClient::searchLyricsManual(const QString &title,
         queryTrack.artists.append(ArtistRef{artist.trimmed(), QString()});
     }
     queryTrack.durationSeconds = durationSeconds;
-    fetchLrcLib(queryTrack, LyricsData{}, std::move(cb));
+    fetchLrcLib(queryTrack, fallbackLyrics, collectAll, std::move(cb));
 }
 
 void InnertubeClient::rateTrack(const QString &videoId, const QString &rating, MutationCallback cb)

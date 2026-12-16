@@ -2,9 +2,9 @@
 
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace KytMusic {
 
@@ -234,10 +234,10 @@ QString LyricsParser::normalizeArtistName(const QString &rawArtist)
     return out.isEmpty() ? trimmed : out;
 }
 
-LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
-                                                const QString &targetTitle,
-                                                const QString &targetArtist,
-                                                int targetDurationSeconds)
+QList<LyricsCandidate> LyricsParser::rankLrcLibResults(const QJsonArray &candidates,
+                                                       const QString &targetTitle,
+                                                       const QString &targetArtist,
+                                                       int targetDurationSeconds)
 {
     const QString targetTitleClean = normalizeTrackTitle(targetTitle);
     const QString targetArtistClean = normalizeArtistName(targetArtist);
@@ -257,10 +257,16 @@ LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
         QStringLiteral("cover"),
         QStringLiteral("reverb"),
         QStringLiteral("8d"),
+        QStringLiteral("tv size"),
+        QStringLiteral("short"),
+        QStringLiteral("opening"),
+        QStringLiteral("game edit"),
+        QStringLiteral("movie"),
     };
 
-    QJsonObject winner;
-    int winningScore = std::numeric_limits<int>::min();
+    QList<LyricsCandidate> ranked;
+    QSet<qint64> seenIds;
+
     for (const auto &val : candidates) {
         if (!val.isObject()) {
             continue;
@@ -269,9 +275,28 @@ LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
         if (obj.value(QStringLiteral("instrumental")).toBool()) {
             continue;
         }
-        const QString synced = obj.value(QStringLiteral("syncedLyrics")).toString().trimmed();
-        const QString plain = obj.value(QStringLiteral("plainLyrics")).toString().trimmed();
-        if (synced.isEmpty() && plain.isEmpty()) {
+        const QString syncedText = obj.value(QStringLiteral("syncedLyrics")).toString().trimmed();
+        const QString plainText = obj.value(QStringLiteral("plainLyrics")).toString().trimmed();
+        if (syncedText.isEmpty() && plainText.isEmpty()) {
+            continue;
+        }
+
+        const qint64 candId = static_cast<qint64>(obj.value(QStringLiteral("id")).toDouble(0.0));
+        if (candId > 0) {
+            if (seenIds.contains(candId)) {
+                continue;
+            }
+            seenIds.insert(candId);
+        }
+
+        LyricsData parsed;
+        if (!syncedText.isEmpty()) {
+            parsed = parseLrc(syncedText, QStringLiteral("LRCLIB (Synced)"));
+        }
+        if (parsed.lines.isEmpty() && !plainText.isEmpty()) {
+            parsed = parsePlain(plainText, QStringLiteral("LRCLIB"));
+        }
+        if (parsed.lines.isEmpty()) {
             continue;
         }
 
@@ -286,19 +311,19 @@ LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
         bool titleMatched = false;
         bool artistMatched = false;
 
-        if (!synced.isEmpty()) {
-            score += 500;
+        if (parsed.synced) {
+            score += 450;
         }
 
         if (!targetTitleKey.isEmpty() && !candTitleKey.isEmpty()) {
             if (candTitleKey == targetTitleKey) {
-                score += 200;
+                score += 220;
                 titleMatched = true;
             } else if (candTitleKey.contains(targetTitleKey) || targetTitleKey.contains(candTitleKey)) {
-                score += 80;
+                score += 90;
                 titleMatched = true;
             } else {
-                score -= 250;
+                score -= 260;
             }
         }
 
@@ -310,7 +335,7 @@ LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
                 score += 110;
                 artistMatched = true;
             } else {
-                score -= 200;
+                score -= 220;
             }
         } else if (targetArtistKey.isEmpty()) {
             artistMatched = true;
@@ -324,7 +349,7 @@ LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
             const bool inTarget = containsVariantToken(targetTitle, tok);
             const bool inCand = containsVariantToken(candTitle, tok) || containsVariantToken(candAlbum, tok);
             if (!inTarget && inCand) {
-                score -= 180;
+                score -= 260;
                 break;
             }
         }
@@ -333,42 +358,103 @@ LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
         if (targetDurationSeconds > 0 && candDur > 0.0) {
             const double diff = std::abs(candDur - static_cast<double>(targetDurationSeconds));
             if (diff <= 2.0) {
-                score += 140;
+                score += 160;
             } else if (diff <= 5.0) {
-                score += 100;
+                score += 120;
             } else if (diff <= 10.0) {
-                score += 60;
-            } else if (diff <= 20.0) {
-                score += 10;
+                score += 70;
+            } else if (diff <= 15.0) {
+                score += 20;
+            } else if (diff <= 30.0) {
+                score -= qRound((diff - 15.0) * 10.0);
             } else {
-                score -= qMin(220, static_cast<int>((diff - 20.0) * 4.0));
+                score -= qMin(750, 150 + qRound((diff - 30.0) * 14.0));
             }
         }
 
-        if (score > 0 && score > winningScore) {
-            winningScore = score;
-            winner = obj;
+        if (parsed.synced) {
+            int nonEmptyCount = 0;
+            int prevTs = -1;
+            int maxGapMs = 0;
+            int lastTs = 0;
+            for (const auto &line : std::as_const(parsed.lines)) {
+                if (line.timeMs < 0) {
+                    continue;
+                }
+                lastTs = qMax(lastTs, line.timeMs);
+                if (!line.text.trimmed().isEmpty()) {
+                    ++nonEmptyCount;
+                    if (prevTs >= 0) {
+                        maxGapMs = qMax(maxGapMs, line.timeMs - prevTs);
+                    }
+                    prevTs = line.timeMs;
+                }
+            }
+
+            score += qMin(140, nonEmptyCount * 3);
+            if (nonEmptyCount < 5) {
+                score -= 140;
+            }
+            if (maxGapMs >= 90000) {
+                score -= 220;
+            } else if (maxGapMs >= 60000) {
+                score -= 120;
+            }
+            if (targetDurationSeconds > 30 && lastTs > 0) {
+                const double coverage = static_cast<double>(lastTs) / static_cast<double>(targetDurationSeconds * 1000);
+                if (coverage < 0.45) {
+                    score -= 180;
+                } else if (coverage >= 0.70) {
+                    score += 60;
+                }
+            }
+        } else {
+            int nonEmptyCount = 0;
+            for (const auto &line : std::as_const(parsed.lines)) {
+                if (!line.text.trimmed().isEmpty()) {
+                    ++nonEmptyCount;
+                }
+            }
+            score += qMin(60, nonEmptyCount);
         }
+
+        LyricsCandidate cand;
+        cand.id = candId;
+        cand.trackName = candTitle.trimmed();
+        cand.artistName = candArtist.trimmed();
+        cand.albumName = candAlbum.trimmed();
+        cand.durationSeconds = (candDur > 0.0) ? qRound(candDur) : 0;
+        cand.synced = parsed.synced;
+        cand.source = parsed.source;
+        cand.score = score;
+        cand.data = std::move(parsed);
+        ranked.append(std::move(cand));
     }
 
-    if (winner.isEmpty()) {
+    std::stable_sort(ranked.begin(), ranked.end(), [](const LyricsCandidate &a, const LyricsCandidate &b) {
+        if (a.score != b.score) {
+            return a.score > b.score;
+        }
+        if (a.synced != b.synced) {
+            return a.synced;
+        }
+        return a.data.lines.size() > b.data.lines.size();
+    });
+
+    return ranked;
+}
+
+LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
+                                                const QString &targetTitle,
+                                                const QString &targetArtist,
+                                                int targetDurationSeconds)
+{
+    const QList<LyricsCandidate> ranked = rankLrcLibResults(
+        candidates, targetTitle, targetArtist, targetDurationSeconds);
+    if (ranked.isEmpty() || ranked.first().score <= 0) {
         return LyricsData{};
     }
-
-    const QString winSynced = winner.value(QStringLiteral("syncedLyrics")).toString().trimmed();
-    if (!winSynced.isEmpty()) {
-        LyricsData parsed = parseLrc(winSynced, QStringLiteral("LRCLIB (Synced)"));
-        if (parsed.synced && !parsed.lines.isEmpty()) {
-            return parsed;
-        }
-    }
-
-    const QString winPlain = winner.value(QStringLiteral("plainLyrics")).toString().trimmed();
-    if (!winPlain.isEmpty()) {
-        return parsePlain(winPlain, QStringLiteral("LRCLIB"));
-    }
-
-    return LyricsData{};
+    return ranked.first().data;
 }
 
 } // namespace KytMusic

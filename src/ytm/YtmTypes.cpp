@@ -257,6 +257,22 @@ QVariantMap LyricLine::toVariantMap() const
     };
 }
 
+QVariantMap LyricsCandidate::toVariantMap() const
+{
+    return QVariantMap{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("trackName"), trackName},
+        {QStringLiteral("artistName"), artistName},
+        {QStringLiteral("albumName"), albumName},
+        {QStringLiteral("durationSeconds"), durationSeconds},
+        {QStringLiteral("durationText"), durationSeconds > 0 ? formatDuration(durationSeconds) : QString()},
+        {QStringLiteral("synced"), synced},
+        {QStringLiteral("source"), source},
+        {QStringLiteral("score"), score},
+        {QStringLiteral("lineCount"), data.lines.size()},
+    };
+}
+
 QVariantMap TrackCredit::toVariantMap() const
 {
     return QVariantMap{

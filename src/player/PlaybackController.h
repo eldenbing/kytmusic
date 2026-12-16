@@ -34,6 +34,8 @@ class PlaybackController : public QObject
     Q_PROPERTY(bool lyricsSynced READ isLyricsSynced NOTIFY lyricsChanged)
     Q_PROPERTY(bool lyricsSearching READ isLyricsSearching NOTIFY lyricsChanged)
     Q_PROPERTY(QString lyricsStatusMessage READ lyricsStatusMessage NOTIFY lyricsChanged)
+    Q_PROPERTY(QVariantList lyricsCandidates READ lyricsCandidatesVariant NOTIFY lyricsChanged)
+    Q_PROPERTY(int selectedLyricsIndex READ selectedLyricsIndex NOTIFY lyricsChanged)
     Q_PROPERTY(int activeLyricIndex READ activeLyricIndex NOTIFY activeLyricIndexChanged)
     Q_PROPERTY(QVariantList credits READ creditsVariantList NOTIFY creditsChanged)
     Q_PROPERTY(QString creditsSource READ creditsSource NOTIFY creditsChanged)
@@ -61,6 +63,8 @@ public:
     bool isLyricsSynced() const { return m_lyrics.synced; }
     bool isLyricsSearching() const { return m_lyricsSearching; }
     QString lyricsStatusMessage() const { return m_lyricsStatusMessage; }
+    QVariantList lyricsCandidatesVariant() const;
+    int selectedLyricsIndex() const { return m_selectedLyricsIndex; }
     int activeLyricIndex() const { return m_activeLyricIndex; }
     const LyricsData &lyricsData() const { return m_lyrics; }
     QVariantList creditsVariantList() const { return m_credits.toVariantList(); }
@@ -81,6 +85,8 @@ public:
     Q_INVOKABLE void toggleLikeCurrent();
     Q_INVOKABLE void setTrackRating(const QString &videoId, const QString &rating);
     Q_INVOKABLE void searchLyricsManually(const QString &title, const QString &artist);
+    Q_INVOKABLE void fetchLyricsAlternatives();
+    Q_INVOKABLE void selectLyricsCandidate(int index);
     Q_INVOKABLE void ensureCurrentTrackMetadataLoaded();
     Q_INVOKABLE void ensureCreditsLoaded();
     Q_INVOKABLE void clearError();
@@ -154,6 +160,9 @@ private:
     bool m_lyricsSearching = false;
     QString m_lyricsStatusMessage;
     LyricsData m_lyrics;
+    LyricsData m_ytmFallbackLyrics;
+    QList<LyricsCandidate> m_lyricsCandidates;
+    int m_selectedLyricsIndex = -1;
     int m_activeLyricIndex = -1;
 
     CreditsData m_credits;

@@ -5,6 +5,7 @@ QtObject {
     id: theme
 
     property real uiScale: 1.15
+    property real playerBarIconScale: 1.0
     property QtObject hoveredTrackDelegate: null
 
     // Persisted & live-bound theme inputs (bound from Main.qml)
@@ -16,6 +17,10 @@ QtObject {
 
     function px(base) {
         return Math.round(base * uiScale)
+    }
+
+    function barPx(base) {
+        return Math.round(base * uiScale * playerBarIconScale)
     }
 
     function withAlpha(c, a) {
@@ -243,7 +248,7 @@ QtObject {
     readonly property int sidebarWidth: Math.round(224 * uiScale)
     readonly property int sidebarCollapsedWidth: Math.round(58 * uiScale)
     readonly property int navItemHeight: Math.round(38 * uiScale)
-    readonly property int playerBarHeight: Math.round(78 * uiScale)
+    readonly property int playerBarHeight: Math.round(78 * uiScale * Math.max(1.0, 1.0 + (playerBarIconScale - 1.0) * 0.45))
     readonly property int trackRowHeight: Math.round(60 * uiScale)
     readonly property int trackThumbSize: Math.round(44 * uiScale)
     readonly property int cardWidth: Math.round(182 * uiScale)
