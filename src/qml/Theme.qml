@@ -247,7 +247,7 @@ QtObject {
     readonly property int headerHeight: Math.round(48 * uiScale)
     readonly property int sidebarWidth: Math.round(224 * uiScale)
     readonly property int sidebarCollapsedWidth: Math.round(58 * uiScale)
-    readonly property int navItemHeight: Math.round(38 * uiScale)
+    readonly property int navItemHeight: Math.round(34 * uiScale)
     readonly property int playerBarHeight: Math.round(78 * uiScale * Math.max(1.0, 1.0 + (playerBarIconScale - 1.0) * 0.45))
     readonly property int trackRowHeight: Math.round(60 * uiScale)
     readonly property int trackThumbSize: Math.round(44 * uiScale)

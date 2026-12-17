@@ -131,6 +131,18 @@
       <label>Enable single-key keyboard shortcuts (Space, arrows, M, L, S, R, N, F, ?)</label>
       <default>true</default>
     </entry>
+    <entry name="SidebarLibraryCollapsed" type="Bool">
+      <label>Collapse the Library section in the left sidebar</label>
+      <default>false</default>
+    </entry>
+    <entry name="SidebarMoreCollapsed" type="Bool">
+      <label>Collapse the More section in the left sidebar</label>
+      <default>false</default>
+    </entry>
+    <entry name="SidebarPlaylistsCollapsed" type="Bool">
+      <label>Collapse the Playlists section in the left sidebar</label>
+      <default>false</default>
+    </entry>
   </group>
   <group name="Scrobbling">
     <entry name="ListenBrainzEnabled" type="Bool">

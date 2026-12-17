@@ -152,6 +152,49 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    readonly property var mergedSidebarPlaylists: {
+        const result = []
+        const seen = {}
+        if (!authManager.anonymousMode) {
+            const pinned = appController.pinnedPlaylists || []
+            for (let i = 0; i < pinned.length; ++i) {
+                const p = pinned[i]
+                const bId = p.browseId || ""
+                const plId = p.playlistId || ""
+                if (bId.length > 0) seen["b:" + bId] = true
+                if (plId.length > 0) seen["p:" + plId] = true
+                result.push({
+                    browseId: bId,
+                    playlistId: plId,
+                    title: p.title || "",
+                    subtitle: p.subtitle || "",
+                    thumbnailUrl: p.thumbnailUrl || "",
+                    isPinnedEntry: true
+                })
+            }
+        }
+        if (authManager.signedIn) {
+            const owned = appController.userPlaylists || []
+            for (let i = 0; i < owned.length; ++i) {
+                const o = owned[i]
+                const bId = o.browseId || ""
+                const plId = o.rawPlaylistId || o.playlistId || ""
+                if ((bId.length > 0 && seen["b:" + bId]) || (plId.length > 0 && seen["p:" + plId])) {
+                    continue
+                }
+                result.push({
+                    browseId: bId,
+                    playlistId: plId,
+                    title: o.title || "",
+                    subtitle: o.subtitle || "",
+                    thumbnailUrl: o.thumbnailUrl || "",
+                    isPinnedEntry: false
+                })
+            }
+        }
+        return result
+    }
+
     component SidebarNavItem: Item {
         id: navItem
 
@@ -165,8 +208,8 @@ Kirigami.ApplicationWindow {
 
         implicitHeight: Theme.navItemHeight
         Layout.fillWidth: true
-        Layout.leftMargin: 10
-        Layout.rightMargin: 10
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
 
         Rectangle {
             anchors.fill: parent
@@ -180,7 +223,7 @@ Kirigami.ApplicationWindow {
         // Left active accent indicator pill
         Rectangle {
             width: 3
-            height: 18
+            height: 16
             radius: 2
             color: Theme.accent
             anchors.left: parent.left
@@ -190,19 +233,19 @@ Kirigami.ApplicationWindow {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: navItem.collapsed ? 0 : 12
-            anchors.rightMargin: navItem.collapsed ? 0 : 12
-            spacing: 10
+            anchors.leftMargin: navItem.collapsed ? 0 : 10
+            anchors.rightMargin: navItem.collapsed ? 0 : 10
+            spacing: 9
 
             Item {
                 Layout.fillWidth: navItem.collapsed
-                Layout.preferredWidth: navItem.collapsed ? -1 : Theme.iconLg
-                Layout.preferredHeight: Theme.iconLg
+                Layout.preferredWidth: navItem.collapsed ? -1 : Theme.iconMd
+                Layout.preferredHeight: Theme.iconMd
 
                 Kirigami.Icon {
                     anchors.centerIn: parent
-                    width: Theme.iconLg
-                    height: Theme.iconLg
+                    width: Theme.iconMd
+                    height: Theme.iconMd
                     source: navItem.iconName
                     color: navItem.iconTint
                 }
@@ -232,6 +275,70 @@ Kirigami.ApplicationWindow {
         Controls.ToolTip.text: navItem.label
         Controls.ToolTip.visible: navItem.collapsed && navMouse.containsMouse
         Controls.ToolTip.delay: 400
+    }
+
+    component SidebarSectionHeader: Item {
+        id: secHdr
+
+        property string title: ""
+        property bool collapsible: false
+        property bool sectionCollapsed: false
+
+        signal toggled()
+
+        visible: !root.navCollapsed
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
+        Layout.topMargin: 10
+        Layout.bottomMargin: 2
+        implicitHeight: Theme.px(24)
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radiusControl
+            color: (secHdr.collapsible && secHdrMouse.containsMouse) ? Theme.hoverOverlay : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 10
+            anchors.rightMargin: 8
+            spacing: 6
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: secHdr.title.toUpperCase()
+                color: (secHdr.collapsible && secHdrMouse.containsMouse)
+                       ? Theme.textSecondary
+                       : Theme.withAlpha(Theme.textMuted, 0.78)
+                font.pixelSize: Math.max(9, Theme.px(10))
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.9
+                elide: Text.ElideRight
+            }
+
+            Kirigami.Icon {
+                visible: secHdr.collapsible
+                source: "go-down"
+                Layout.preferredWidth: Theme.px(12)
+                Layout.preferredHeight: Theme.px(12)
+                color: secHdrMouse.containsMouse ? Theme.textPrimary : Theme.withAlpha(Theme.textMuted, 0.8)
+                opacity: secHdrMouse.containsMouse ? 1.0 : 0.7
+                rotation: secHdr.sectionCollapsed ? -90 : 0
+                Behavior on rotation { NumberAnimation { duration: 140; easing.type: Theme.easeStandard } }
+            }
+        }
+
+        MouseArea {
+            id: secHdrMouse
+            anchors.fill: parent
+            enabled: secHdr.collapsible
+            hoverEnabled: secHdr.collapsible
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: secHdr.toggled()
+        }
     }
 
     Component.onCompleted: {
@@ -511,7 +618,7 @@ Kirigami.ApplicationWindow {
                     anchors.fill: parent
                     spacing: 0
 
-                    // Scaled Brand Header (also draggable to move frameless window)
+                    // Compact Brand Header with top Collapse/Expand toggle (draggable for frameless window)
                     Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.headerHeight
@@ -542,19 +649,19 @@ Kirigami.ApplicationWindow {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: root.navCollapsed ? 0 : 14
-                            anchors.rightMargin: root.navCollapsed ? 0 : 14
-                            spacing: 10
+                            anchors.leftMargin: root.navCollapsed ? 0 : 12
+                            anchors.rightMargin: root.navCollapsed ? 0 : 8
+                            spacing: 8
 
                             Item {
-                                Layout.fillWidth: root.navCollapsed
-                                Layout.preferredWidth: root.navCollapsed ? -1 : Theme.px(22)
-                                Layout.preferredHeight: Theme.px(22)
+                                visible: !root.navCollapsed
+                                Layout.preferredWidth: Theme.px(20)
+                                Layout.preferredHeight: Theme.px(20)
 
                                 Kirigami.Icon {
                                     anchors.centerIn: parent
-                                    width: Theme.px(22)
-                                    height: Theme.px(22)
+                                    width: Theme.px(20)
+                                    height: Theme.px(20)
                                     source: "org.kde.kytmusic"
                                 }
                             }
@@ -564,229 +671,210 @@ Kirigami.ApplicationWindow {
                                 Layout.fillWidth: true
                                 text: i18n("KytMusic")
                                 color: Theme.textPrimary
-                                font.pixelSize: Theme.px(15)
+                                font.pixelSize: Theme.px(14)
                                 font.weight: Font.Bold
                                 elide: Text.ElideRight
                             }
-                        }
-                    }
-
-                    Item { Layout.preferredHeight: 10 }
-
-                    Controls.Label {
-                        visible: !root.navCollapsed
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 20
-                        Layout.rightMargin: 12
-                        Layout.bottomMargin: 6
-                        text: i18n("BROWSE")
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontXs
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 0.9
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-
-                        Repeater {
-                            model: [
-                                { idx: 0, label: i18n("Home"), icon: "go-home" },
-                                { idx: 1, label: i18n("Search"), icon: "edit-find" },
-                                { idx: 9, label: i18n("Discover"), icon: "compass" }
-                            ]
-                            delegate: SidebarNavItem {
-                                required property var modelData
-                                label: modelData.label
-                                iconName: modelData.icon
-                                active: root.currentNavIndex === modelData.idx
-                                collapsed: root.navCollapsed
-                                onTriggered: root.navigateToSection(modelData.idx)
-                            }
-                        }
-                    }
-
-                    Item { Layout.preferredHeight: 14 }
-
-                    Controls.Label {
-                        visible: !root.navCollapsed
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 20
-                        Layout.rightMargin: 12
-                        Layout.bottomMargin: 6
-                        text: i18n("LIBRARY")
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontXs
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 0.9
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-
-                        Repeater {
-                            model: [
-                                { idx: 2, label: i18n("Liked Songs"), icon: "love" },
-                                { idx: 3, label: i18n("Playlists"), icon: "view-media-playlist" },
-                                { idx: 4, label: i18n("Albums"), icon: "media-album-cover" },
-                                { idx: 5, label: i18n("Artists"), icon: "view-media-artist" },
-                                { idx: 6, label: i18n("History"), icon: "document-open-recent" },
-                                { idx: 7, label: i18n("Uploads"), icon: "cloud-upload" },
-                                { idx: 10, label: i18n("Downloads"), icon: "download" },
-                                { idx: 11, label: i18n("Stats"), icon: "view-statistics" }
-                            ]
-                            delegate: SidebarNavItem {
-                                required property var modelData
-                                label: modelData.label
-                                iconName: modelData.icon
-                                active: root.currentNavIndex === modelData.idx
-                                collapsed: root.navCollapsed
-                                onTriggered: root.navigateToSection(modelData.idx)
-                            }
-                        }
-                    }
-
-                    Flickable {
-                        id: sidebarPlaylistsFlick
-                        readonly property bool showPinned: !authManager.anonymousMode && appController.pinnedPlaylists.length > 0
-                        readonly property bool showOwned: authManager.signedIn && appController.userPlaylists.length > 0
-                        visible: !root.navCollapsed && (showPinned || showOwned)
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.topMargin: 12
-                        clip: true
-                        contentWidth: width
-                        contentHeight: sidebarPlaylistsCol.implicitHeight
-                        boundsBehavior: Flickable.StopAtBounds
-
-                        ColumnLayout {
-                            id: sidebarPlaylistsCol
-                            width: sidebarPlaylistsFlick.width
-                            spacing: 2
-
-                            Controls.Label {
-                                visible: sidebarPlaylistsFlick.showPinned
-                                Layout.fillWidth: true
-                                Layout.leftMargin: 20
-                                Layout.rightMargin: 12
-                                Layout.bottomMargin: 4
-                                text: i18n("PINNED PLAYLISTS")
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontXs
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: 0.9
-                            }
-
-                            Repeater {
-                                model: sidebarPlaylistsFlick.showPinned ? appController.pinnedPlaylists : []
-                                delegate: Item {
-                                    id: pinnedPlRow
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    Layout.leftMargin: 8
-                                    Layout.rightMargin: 8
-                                    implicitHeight: Theme.px(32)
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: Theme.radiusCard
-                                        color: pinnedMouse.containsMouse ? Theme.hoverOverlay : "transparent"
-                                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
-                                    }
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: Theme.px(10)
-                                        anchors.rightMargin: Theme.px(10)
-                                        spacing: Theme.px(8)
-
-                                        Kirigami.Icon {
-                                            source: "pin"
-                                            Layout.preferredWidth: Theme.px(14)
-                                            Layout.preferredHeight: Theme.px(14)
-                                            color: pinnedMouse.containsMouse ? Theme.accent : Theme.withAlpha(Theme.accent, 0.85)
-                                        }
-
-                                        Controls.Label {
-                                            Layout.fillWidth: true
-                                            text: pinnedPlRow.modelData.title || ""
-                                            color: pinnedMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
-                                            font.pixelSize: Theme.fontSm
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: pinnedMouse
-                                        anchors.fill: parent
-                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: function(mouse) {
-                                            if (mouse.button === Qt.RightButton) {
-                                                pinnedMenuLoader.active = true
-                                                if (pinnedMenuLoader.item) {
-                                                    pinnedMenuLoader.item.popup()
-                                                }
-                                            } else {
-                                                root.openBrowseDetail(pinnedPlRow.modelData.browseId || "", "")
-                                            }
-                                        }
-                                    }
-
-                                    Loader {
-                                        id: pinnedMenuLoader
-                                        active: false
-                                        sourceComponent: Controls.Menu {
-                                            Controls.MenuItem {
-                                                text: i18n("Open Playlist")
-                                                icon.name: "document-open"
-                                                onTriggered: root.openBrowseDetail(pinnedPlRow.modelData.browseId || "", "")
-                                            }
-                                            Controls.MenuItem {
-                                                text: i18n("Unpin from Sidebar")
-                                                icon.name: "window-unpin"
-                                                onTriggered: appController.unpinPlaylist(pinnedPlRow.modelData.browseId || "")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
 
                             Item {
-                                visible: sidebarPlaylistsFlick.showPinned && sidebarPlaylistsFlick.showOwned
-                                Layout.preferredHeight: 10
-                            }
+                                id: collapseHeaderBtn
+                                z: 2
+                                Layout.fillWidth: root.navCollapsed
+                                Layout.preferredWidth: root.navCollapsed ? -1 : Theme.px(28)
+                                Layout.preferredHeight: Theme.px(28)
+                                Layout.alignment: Qt.AlignVCenter
 
-                            Controls.Label {
-                                visible: sidebarPlaylistsFlick.showOwned
-                                Layout.fillWidth: true
-                                Layout.leftMargin: 20
-                                Layout.rightMargin: 12
-                                Layout.bottomMargin: 4
-                                text: i18n("YOUR PLAYLISTS")
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontXs
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: 0.9
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: Theme.px(28)
+                                    height: Theme.px(28)
+                                    radius: Theme.radiusControl
+                                    color: collapseHdrMouse.containsMouse ? Theme.hoverOverlayStrong : "transparent"
+                                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                }
+
+                                Kirigami.Icon {
+                                    anchors.centerIn: parent
+                                    width: Theme.px(15)
+                                    height: Theme.px(15)
+                                    source: root.navCollapsed ? "sidebar-expand" : "sidebar-collapse"
+                                    color: collapseHdrMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                                }
+
+                                MouseArea {
+                                    id: collapseHdrMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.navCollapsed = !root.navCollapsed
+                                }
+
+                                Controls.ToolTip.text: root.navCollapsed ? i18n("Expand sidebar") : i18n("Collapse sidebar")
+                                Controls.ToolTip.visible: collapseHdrMouse.containsMouse
+                                Controls.ToolTip.delay: 400
+                            }
+                        }
+                    }
+
+                    // Single Unified Scrollable Sidebar Body (Browse + Library + More + Merged Playlists)
+                    Flickable {
+                        id: sidebarNavFlick
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        contentWidth: width
+                        contentHeight: sidebarNavCol.implicitHeight
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        HoverHandler {
+                            id: sidebarNavHover
+                        }
+
+                        Controls.ScrollBar.vertical: Controls.ScrollBar {
+                            policy: Controls.ScrollBar.AsNeeded
+                            opacity: sidebarNavHover.hovered ? 0.85 : 0.0
+                            Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
+                        }
+
+                        ColumnLayout {
+                            id: sidebarNavCol
+                            width: sidebarNavFlick.width
+                            spacing: 1
+
+                            SidebarSectionHeader {
+                                title: i18n("Browse")
+                                Layout.topMargin: 4
                             }
 
                             Repeater {
-                                model: sidebarPlaylistsFlick.showOwned ? appController.userPlaylists : []
-                                delegate: Item {
-                                    id: ownedPlRow
+                                model: [
+                                    { idx: 0, label: i18n("Home"), icon: "go-home" },
+                                    { idx: 1, label: i18n("Search"), icon: "edit-find" },
+                                    { idx: 9, label: i18n("Discover"), icon: "compass" }
+                                ]
+                                delegate: SidebarNavItem {
                                     required property var modelData
+                                    label: modelData.label
+                                    iconName: modelData.icon
+                                    active: root.currentNavIndex === modelData.idx
+                                    collapsed: root.navCollapsed
+                                    onTriggered: root.navigateToSection(modelData.idx)
+                                }
+                            }
+
+                            Rectangle {
+                                visible: root.navCollapsed
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 1
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.topMargin: 4
+                                Layout.bottomMargin: 4
+                                color: Theme.hairline
+                                opacity: 0.7
+                            }
+
+                            SidebarSectionHeader {
+                                title: i18n("Library")
+                                collapsible: true
+                                sectionCollapsed: ytmSettings.sidebarLibraryCollapsed
+                                onToggled: {
+                                    ytmSettings.sidebarLibraryCollapsed = !ytmSettings.sidebarLibraryCollapsed
+                                    ytmSettings.save()
+                                }
+                            }
+
+                            Repeater {
+                                model: (root.navCollapsed || !ytmSettings.sidebarLibraryCollapsed)
+                                       ? [
+                                           { idx: 2, label: i18n("Liked Songs"), icon: "love" },
+                                           { idx: 4, label: i18n("Albums"), icon: "media-album-cover" },
+                                           { idx: 5, label: i18n("Artists"), icon: "view-media-artist" },
+                                           { idx: 3, label: i18n("Playlists"), icon: "view-media-playlist" },
+                                           { idx: 10, label: i18n("Downloads"), icon: "download" }
+                                       ]
+                                       : []
+                                delegate: SidebarNavItem {
+                                    required property var modelData
+                                    label: modelData.label
+                                    iconName: modelData.icon
+                                    active: root.currentNavIndex === modelData.idx
+                                    collapsed: root.navCollapsed
+                                    onTriggered: root.navigateToSection(modelData.idx)
+                                }
+                            }
+
+                            Rectangle {
+                                visible: root.navCollapsed
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 1
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.topMargin: 4
+                                Layout.bottomMargin: 4
+                                color: Theme.hairline
+                                opacity: 0.7
+                            }
+
+                            SidebarSectionHeader {
+                                title: i18n("More")
+                                collapsible: true
+                                sectionCollapsed: ytmSettings.sidebarMoreCollapsed
+                                onToggled: {
+                                    ytmSettings.sidebarMoreCollapsed = !ytmSettings.sidebarMoreCollapsed
+                                    ytmSettings.save()
+                                }
+                            }
+
+                            Repeater {
+                                model: (root.navCollapsed || !ytmSettings.sidebarMoreCollapsed)
+                                       ? [
+                                           { idx: 6, label: i18n("History"), icon: "document-open-recent" },
+                                           { idx: 11, label: i18n("Stats"), icon: "view-statistics" },
+                                           { idx: 7, label: i18n("Uploads"), icon: "cloud-upload" }
+                                       ]
+                                       : []
+                                delegate: SidebarNavItem {
+                                    required property var modelData
+                                    label: modelData.label
+                                    iconName: modelData.icon
+                                    active: root.currentNavIndex === modelData.idx
+                                    collapsed: root.navCollapsed
+                                    onTriggered: root.navigateToSection(modelData.idx)
+                                }
+                            }
+
+                            SidebarSectionHeader {
+                                visible: !root.navCollapsed && root.mergedSidebarPlaylists.length > 0
+                                title: i18n("Playlists")
+                                collapsible: true
+                                sectionCollapsed: ytmSettings.sidebarPlaylistsCollapsed
+                                onToggled: {
+                                    ytmSettings.sidebarPlaylistsCollapsed = !ytmSettings.sidebarPlaylistsCollapsed
+                                    ytmSettings.save()
+                                }
+                            }
+
+                            Repeater {
+                                model: (!root.navCollapsed && !ytmSettings.sidebarPlaylistsCollapsed)
+                                       ? root.mergedSidebarPlaylists
+                                       : []
+                                delegate: Item {
+                                    id: mergedPlRow
+                                    required property var modelData
+                                    readonly property bool pinned: mergedPlRow.modelData.isPinnedEntry === true
+                                                                   || ((appController.pinnedPlaylists.length >= 0)
+                                                                       && appController.isPlaylistPinned(mergedPlRow.modelData.browseId || ""))
+
                                     Layout.fillWidth: true
                                     Layout.leftMargin: 8
                                     Layout.rightMargin: 8
-                                    implicitHeight: Theme.px(32)
+                                    implicitHeight: Theme.px(30)
 
                                     Rectangle {
                                         anchors.fill: parent
-                                        radius: Theme.radiusCard
-                                        color: plMouse.containsMouse ? Theme.hoverOverlay : "transparent"
+                                        radius: Theme.radiusControl
+                                        color: plRowMouse.containsMouse ? Theme.hoverOverlay : "transparent"
                                         Behavior on color { ColorAnimation { duration: Theme.durFast } }
                                     }
 
@@ -797,94 +885,82 @@ Kirigami.ApplicationWindow {
                                         spacing: Theme.px(8)
 
                                         Kirigami.Icon {
-                                            source: "view-media-playlist"
-                                            Layout.preferredWidth: Theme.px(15)
-                                            Layout.preferredHeight: Theme.px(15)
-                                            color: plMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                                            source: mergedPlRow.modelData.isPinnedEntry ? "pin" : "view-media-playlist"
+                                            Layout.preferredWidth: Theme.px(14)
+                                            Layout.preferredHeight: Theme.px(14)
+                                            color: mergedPlRow.modelData.isPinnedEntry
+                                                   ? (plRowMouse.containsMouse ? Theme.accent : Theme.withAlpha(Theme.accent, 0.85))
+                                                   : (plRowMouse.containsMouse ? Theme.textPrimary : Theme.textMuted)
                                         }
 
                                         Controls.Label {
                                             Layout.fillWidth: true
-                                            text: ownedPlRow.modelData.title || ""
-                                            color: plMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                            text: mergedPlRow.modelData.title || ""
+                                            color: plRowMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
                                             font.pixelSize: Theme.fontSm
                                             elide: Text.ElideRight
                                         }
                                     }
 
                                     MouseArea {
-                                        id: plMouse
+                                        id: plRowMouse
                                         anchors.fill: parent
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: function(mouse) {
                                             if (mouse.button === Qt.RightButton) {
-                                                ownedMenuLoader.active = true
-                                                if (ownedMenuLoader.item) {
-                                                    ownedMenuLoader.item.popup()
+                                                plRowMenuLoader.active = true
+                                                if (plRowMenuLoader.item) {
+                                                    plRowMenuLoader.item.popup()
                                                 }
                                             } else {
-                                                root.openBrowseDetail(ownedPlRow.modelData.browseId || "", "")
+                                                root.openBrowseDetail(mergedPlRow.modelData.browseId || "", "")
                                             }
                                         }
                                     }
 
                                     Loader {
-                                        id: ownedMenuLoader
+                                        id: plRowMenuLoader
                                         active: false
                                         sourceComponent: Controls.Menu {
-                                            readonly property bool pinned: (appController.pinnedPlaylists.length >= 0)
-                                                                           && appController.isPlaylistPinned(ownedPlRow.modelData.browseId || "")
                                             Controls.MenuItem {
                                                 text: i18n("Open Playlist")
                                                 icon.name: "document-open"
-                                                onTriggered: root.openBrowseDetail(ownedPlRow.modelData.browseId || "", "")
+                                                onTriggered: root.openBrowseDetail(mergedPlRow.modelData.browseId || "", "")
                                             }
                                             Controls.MenuItem {
-                                                text: pinned ? i18n("Unpin from Sidebar") : i18n("Pin to Sidebar")
-                                                icon.name: pinned ? "window-unpin" : "pin"
-                                                onTriggered: appController.togglePinPlaylist(ownedPlRow.modelData)
+                                                text: mergedPlRow.pinned ? i18n("Unpin from Sidebar") : i18n("Pin to Sidebar")
+                                                icon.name: mergedPlRow.pinned ? "window-unpin" : "pin"
+                                                onTriggered: appController.togglePinPlaylist(mergedPlRow.modelData)
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    Item {
-                        visible: !sidebarPlaylistsFlick.visible
-                        Layout.fillHeight: true
+                            Item { Layout.preferredHeight: 6 }
+                        }
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 1
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.topMargin: 6
+                        Layout.leftMargin: 12
+                        Layout.rightMargin: 12
                         color: Theme.hairline
                         opacity: 0.7
                     }
 
+                    // Compact Bottom Footer: Account/Anon + Settings Gear in one row (or stacked icons when collapsed)
                     ColumnLayout {
+                        visible: root.navCollapsed
                         Layout.fillWidth: true
                         Layout.topMargin: 6
                         Layout.bottomMargin: 8
-                        spacing: 2
+                        spacing: 4
 
                         SidebarNavItem {
-                            label: i18n("Settings")
-                            iconName: "configure"
-                            active: root.currentNavIndex === 8
-                            collapsed: root.navCollapsed
-                            onTriggered: root.navigateToSection(8)
-                        }
-
-                        // Quick Swap Anonymous button when sidebar is collapsed
-                        SidebarNavItem {
-                            visible: root.navCollapsed
                             label: authManager.anonymousMode
                                    ? (authManager.hasSavedAccounts
                                       ? i18n("Swap back to %1", authManager.savedAccountLabel)
@@ -897,12 +973,45 @@ Kirigami.ApplicationWindow {
                             onTriggered: authManager.toggleAnonymousMode()
                         }
 
-                        // Bottom-left Account Row + Quick Swap to Anonymous Mode button
+                        SidebarNavItem {
+                            label: authManager.anonymousMode
+                                   ? i18n("Anonymous")
+                                   : (authManager.signedIn ? authManager.activeAccountLabel : i18n("Sign in"))
+                            iconName: authManager.anonymousMode
+                                      ? "view-private"
+                                      : (authManager.signedIn ? "user-identity" : "dialog-password")
+                            active: false
+                            collapsed: true
+                            iconTint: authManager.anonymousMode
+                                      ? Theme.anonymousAccent
+                                      : (authManager.signedIn ? Theme.accent : Theme.textSecondary)
+                            onTriggered: (authManager.signedIn || authManager.anonymousMode)
+                                         ? root.navigateToSection(8)
+                                         : authDialog.open()
+                        }
+
+                        SidebarNavItem {
+                            label: i18n("Settings")
+                            iconName: "configure"
+                            active: root.currentNavIndex === 8
+                            collapsed: true
+                            onTriggered: root.navigateToSection(8)
+                        }
+                    }
+
+                    RowLayout {
+                        visible: !root.navCollapsed
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 8
+                        Layout.rightMargin: 8
+                        Layout.topMargin: 6
+                        Layout.bottomMargin: 8
+                        spacing: 4
+
+                        // Compact Account Pill + Anonymous Quick Swap
                         Item {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 10
-                            Layout.rightMargin: 10
-                            implicitHeight: Theme.px(42)
+                            implicitHeight: Theme.px(36)
 
                             Rectangle {
                                 anchors.fill: parent
@@ -925,77 +1034,51 @@ Kirigami.ApplicationWindow {
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: root.navCollapsed ? 0 : 10
-                                anchors.rightMargin: root.navCollapsed ? 0 : 6
-                                spacing: 8
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 4
+                                spacing: 7
 
-                                Item {
-                                    Layout.fillWidth: root.navCollapsed
-                                    Layout.preferredWidth: root.navCollapsed ? -1 : 24
-                                    Layout.preferredHeight: 24
+                                Rectangle {
+                                    Layout.preferredWidth: Theme.px(22)
+                                    Layout.preferredHeight: Theme.px(22)
+                                    radius: Theme.radiusPill
+                                    color: authManager.anonymousMode
+                                           ? Theme.anonymousSubtle
+                                           : (authManager.signedIn ? Theme.accentSubtle : Theme.glassSurface)
 
-                                    Rectangle {
+                                    Kirigami.Icon {
                                         anchors.centerIn: parent
-                                        width: 24
-                                        height: 24
-                                        radius: Theme.radiusPill
+                                        width: Theme.px(12)
+                                        height: Theme.px(12)
+                                        source: authManager.anonymousMode
+                                                ? "view-private"
+                                                : (authManager.signedIn ? "user-identity" : "dialog-password")
                                         color: authManager.anonymousMode
-                                               ? Theme.anonymousSubtle
-                                               : (authManager.signedIn ? Theme.accentSubtle : Theme.glassSurface)
-
-                                        Kirigami.Icon {
-                                            anchors.centerIn: parent
-                                            width: 13
-                                            height: 13
-                                            source: authManager.anonymousMode
-                                                    ? "view-private"
-                                                    : (authManager.signedIn ? "user-identity" : "dialog-password")
-                                            color: authManager.anonymousMode
-                                                   ? Theme.anonymousAccent
-                                                   : (authManager.signedIn ? Theme.accent : Theme.textSecondary)
-                                        }
+                                               ? Theme.anonymousAccent
+                                               : (authManager.signedIn ? Theme.accent : Theme.textSecondary)
                                     }
                                 }
 
-                                ColumnLayout {
-                                    visible: !root.navCollapsed
+                                Controls.Label {
                                     Layout.fillWidth: true
-                                    spacing: 0
-
-                                    Controls.Label {
-                                        Layout.fillWidth: true
-                                        text: authManager.anonymousMode
-                                              ? i18n("Anonymous")
-                                              : (authManager.signedIn ? authManager.activeAccountLabel : i18n("Sign in"))
-                                        color: Theme.textPrimary
-                                        font.pixelSize: Theme.fontSm
-                                        font.weight: Font.Medium
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Controls.Label {
-                                        Layout.fillWidth: true
-                                        text: authManager.anonymousMode
-                                              ? i18n("Not saving history")
-                                              : (authManager.signedIn ? i18n("YouTube Music active") : i18n("Connect account"))
-                                        color: authManager.anonymousMode ? Theme.anonymousAccent : Theme.textMuted
-                                        font.pixelSize: 10
-                                        elide: Text.ElideRight
-                                    }
+                                    text: authManager.anonymousMode
+                                          ? i18n("Anonymous")
+                                          : (authManager.signedIn ? authManager.activeAccountLabel : i18n("Sign in"))
+                                    color: authManager.anonymousMode ? Theme.anonymousAccent : Theme.textPrimary
+                                    font.pixelSize: Theme.fontSm
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
                                 }
 
-                                // 1-click Quick Swap button (Anonymous <-> Account)
                                 Item {
                                     id: quickSwapBtn
-                                    visible: !root.navCollapsed
                                     z: 2
-                                    Layout.preferredWidth: 28
-                                    Layout.preferredHeight: 28
-                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.preferredWidth: Theme.px(26)
+                                    Layout.preferredHeight: Theme.px(26)
 
                                     Rectangle {
                                         anchors.fill: parent
-                                        radius: Theme.radiusCard
+                                        radius: Theme.radiusControl
                                         color: quickSwapMouse.containsMouse
                                                ? (authManager.anonymousMode
                                                   ? Theme.withAlpha(Theme.anonymousAccent, 0.28)
@@ -1006,8 +1089,8 @@ Kirigami.ApplicationWindow {
 
                                     Kirigami.Icon {
                                         anchors.centerIn: parent
-                                        width: 15
-                                        height: 15
+                                        width: Theme.px(14)
+                                        height: Theme.px(14)
                                         source: authManager.anonymousMode ? "system-switch-user" : "view-private"
                                         color: authManager.anonymousMode
                                                ? Theme.anonymousAccent
@@ -1031,21 +1114,44 @@ Kirigami.ApplicationWindow {
                                     Controls.ToolTip.delay: 300
                                 }
                             }
-
-                            Controls.ToolTip.text: authManager.anonymousMode
-                                                   ? i18n("Anonymous mode (not saving)")
-                                                   : (authManager.signedIn ? authManager.activeAccountLabel : i18n("Sign in to YouTube Music"))
-                            Controls.ToolTip.visible: root.navCollapsed && acctMouse.containsMouse
-                            Controls.ToolTip.delay: 400
                         }
 
-                        SidebarNavItem {
-                            label: root.navCollapsed ? i18n("Expand Sidebar") : i18n("Collapse")
-                            iconName: root.navCollapsed ? "sidebar-expand" : "sidebar-collapse"
-                            active: false
-                            collapsed: root.navCollapsed
-                            iconTint: Theme.textMuted
-                            onTriggered: root.navCollapsed = !root.navCollapsed
+                        // Compact Settings Gear Button
+                        Item {
+                            id: footerSettingsBtn
+                            Layout.preferredWidth: Theme.px(32)
+                            Layout.preferredHeight: Theme.px(32)
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radiusControl
+                                color: root.currentNavIndex === 8
+                                       ? Theme.accentSubtle
+                                       : (footerSettingsMouse.containsMouse ? Theme.hoverOverlayStrong : "transparent")
+                                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                            }
+
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: Theme.iconMd
+                                height: Theme.iconMd
+                                source: "configure"
+                                color: root.currentNavIndex === 8
+                                       ? Theme.accent
+                                       : (footerSettingsMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+                            }
+
+                            MouseArea {
+                                id: footerSettingsMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.navigateToSection(8)
+                            }
+
+                            Controls.ToolTip.text: i18n("Settings")
+                            Controls.ToolTip.visible: footerSettingsMouse.containsMouse
+                            Controls.ToolTip.delay: 300
                         }
                     }
                 }
