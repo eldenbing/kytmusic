@@ -92,6 +92,10 @@ add_library(kytmusic_core STATIC
     src/desktop/DesktopIntegration.h
     src/desktop/DiscordRpcController.cpp
     src/desktop/DiscordRpcController.h
+#ifndef Q_OS_WIN
+#endif
+    src/desktop/Scrobbler.cpp
+    src/desktop/Scrobbler.h
     src/desktop/TrayController.cpp
     src/desktop/TrayController.h
     src/models/LyricsModel.cpp
@@ -194,6 +198,7 @@ qt_add_qml_module(kytmusic
         src/qml/HomePage.qml
         src/qml/SearchPage.qml
         src/qml/DiscoverPage.qml
+        src/qml/StatsPage.qml
         src/qml/LibraryPage.qml
         src/qml/DetailPage.qml
         src/qml/SettingsPage.qml

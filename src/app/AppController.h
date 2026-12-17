@@ -100,6 +100,10 @@ class AppController : public QObject
     Q_PROPERTY(bool ytDlpChecking READ ytDlpChecking NOTIFY diagnosticsChanged)
     Q_PROPERTY(QString artworkCacheSize READ artworkCacheSize NOTIFY diagnosticsChanged)
 
+    // Listening Stats
+    Q_PROPERTY(QString statsTimeframe READ statsTimeframe NOTIFY listeningStatsChanged)
+    Q_PROPERTY(QVariantMap listeningStats READ listeningStats NOTIFY listeningStatsChanged)
+
 public:
     AppController(AuthManager *auth,
                   CacheDatabase *db,
@@ -173,6 +177,9 @@ public:
     QString ytDlpVersion() const { return m_ytDlpVersion; }
     bool ytDlpChecking() const { return m_ytDlpChecking; }
     QString artworkCacheSize() const;
+
+    QString statsTimeframe() const { return m_statsTimeframe; }
+    QVariantMap listeningStats() const { return m_listeningStats; }
 
     // Navigation & Data fetching
     Q_INVOKABLE void loadHome(const QString &params = QString());
@@ -250,6 +257,10 @@ public:
     Q_INVOKABLE void clearAllCaches();
     Q_INVOKABLE void handleOpenUri(const QString &uri);
 
+    // Listening Stats
+    Q_INVOKABLE void loadListeningStats(const QString &timeframe = QString());
+    Q_INVOKABLE void clearListeningStats();
+
 signals:
     void homeStateChanged();
     void searchSuggestionsChanged();
@@ -265,6 +276,7 @@ signals:
     void relatedStateChanged();
     void trackVersionsChanged();
     void diagnosticsChanged();
+    void listeningStatsChanged();
 
     void navigateToDetailRequested(const QString &title);
     void navigateToSearchRequested(const QString &query);
@@ -403,6 +415,9 @@ private:
     QList<TrackItem> m_pendingArtworkTracks;
     quint64 m_artworkEnrichGen = 0;
     int m_artworkEnrichInFlight = 0;
+
+    QString m_statsTimeframe = QStringLiteral("30d");
+    QVariantMap m_listeningStats;
 };
 
 } // namespace KytMusic

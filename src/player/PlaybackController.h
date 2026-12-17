@@ -52,6 +52,7 @@ public:
                        CacheDatabase *db,
                        AuthManager *auth = nullptr,
                        QObject *parent = nullptr);
+    ~PlaybackController() override;
 
     QVariantMap currentTrackVariant() const;
     TrackItem currentTrack() const;
@@ -118,6 +119,9 @@ signals:
     void relatedBrowseIdChanged(const QString &browseId);
     void trackRatingUpdated(const QString &videoId, const QString &rating);
     void trackVersionResolved(const QString &originalVideoId, const KytMusic::TrackItem &upgraded);
+    void listeningStatsUpdated();
+    void trackNowPlayingForScrobble(const KytMusic::TrackItem &track);
+    void trackScrobbleQualified(const KytMusic::TrackItem &track, qint64 startedAtEpoch, int listenedSeconds);
 
 private slots:
     void onCurrentTrackChanged();
@@ -137,6 +141,22 @@ private:
     TrackItem applyCachedOverrideIfAny(const TrackItem &track);
     void tryResolveExplicitAudioInBackground(const TrackItem &track, quint64 loadGen, double startPos);
     bool isAnonymous() const;
+    void startListenSession(const TrackItem &track);
+    void flushListenSession(bool finalizing);
+    static double playCountThresholdSeconds(int durationSeconds);
+    static double scrobbleThresholdSeconds(int durationSeconds);
+
+    struct ActiveListenSession {
+        TrackItem track;
+        qint64 startedAtEpoch = 0;
+        double accumulatedSeconds = 0.0;
+        qint64 lastTickMs = 0;
+        bool playRecorded = false;
+        qint64 dbEventId = -1;
+        int lastSavedListenedSeconds = 0;
+        bool scrobbleSignaled = false;
+        bool nowPlayingSent = false;
+    };
 
     QueueManager *m_queue = nullptr;
     StreamResolver *m_resolver = nullptr;
@@ -182,8 +202,10 @@ private:
 
     QTimer m_watchtimeTimer;
     QTimer m_persistPosTimer;
+    QTimer m_listenTrackTimer;
     QTimer m_availabilityTimer;
     QTimer m_prefetchTimer;
+    ActiveListenSession m_listenSession;
 };
 
 } // namespace KytMusic

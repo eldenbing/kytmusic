@@ -128,6 +128,24 @@
       <default>all</default>
     </entry>
   </group>
+  <group name="Scrobbling">
+    <entry name="ListenBrainzEnabled" type="Bool">
+      <label>Scrobble played tracks to ListenBrainz</label>
+      <default>false</default>
+    </entry>
+    <entry name="LastFmEnabled" type="Bool">
+      <label>Scrobble played tracks to Last.fm</label>
+      <default>false</default>
+    </entry>
+    <entry name="LastFmApiKey" type="String">
+      <label>Last.fm API key</label>
+      <default></default>
+    </entry>
+    <entry name="LastFmUsername" type="String">
+      <label>Connected Last.fm username</label>
+      <default></default>
+    </entry>
+  </group>
   <group name="Diagnostics">
     <entry name="YtDlpPath" type="String">
       <label>Path to yt-dlp executable</label>

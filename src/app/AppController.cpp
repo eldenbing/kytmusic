@@ -135,6 +135,9 @@ AppController::AppController(AuthManager *auth,
                 }
                 applyResolvedArtworkToModels(originalVideoId, upgraded);
             });
+    connect(m_playback, &PlaybackController::listeningStatsUpdated, this, [this]() {
+        loadListeningStats();
+    });
 }
 
 void AppController::startup()
@@ -2604,6 +2607,145 @@ void AppController::rebuildPickerPlaylistsForCurrentTrack()
     }
     m_pickerPlaylists = std::move(out);
     emit pickerPlaylistsChanged();
+}
+
+void AppController::loadListeningStats(const QString &timeframe)
+{
+    if (!timeframe.isEmpty()) {
+        const QString tf = timeframe.trimmed().toLower();
+        if (tf == QStringLiteral("7d") || tf == QStringLiteral("30d") || tf == QStringLiteral("all")) {
+            m_statsTimeframe = tf;
+        }
+    }
+
+    auto formatDurationHuman = [](qint64 secs) -> QString {
+        if (secs <= 0) {
+            return QStringLiteral("0m");
+        }
+        if (secs < 60) {
+            return QStringLiteral("< 1m");
+        }
+        const qint64 totalMins = secs / 60;
+        const qint64 hours = totalMins / 60;
+        const qint64 mins = totalMins % 60;
+        if (hours > 0) {
+            return mins > 0 ? QStringLiteral("%1h %2m").arg(hours).arg(mins) : QStringLiteral("%1h").arg(hours);
+        }
+        return QStringLiteral("%1m").arg(totalMins);
+    };
+
+    const ListeningStatsSummary summary = m_db ? m_db->queryListeningStats(m_statsTimeframe, 10) : ListeningStatsSummary{};
+
+    qint64 maxDailySec = 0;
+    for (const auto &d : summary.dailyActivity) {
+        if (d.totalListenedSeconds > maxDailySec) {
+            maxDailySec = d.totalListenedSeconds;
+        }
+    }
+
+    QVariantList dailyList;
+    dailyList.reserve(summary.dailyActivity.size());
+    for (const auto &d : summary.dailyActivity) {
+        dailyList.append(QVariantMap{
+            {QStringLiteral("dateIso"), d.dateIso},
+            {QStringLiteral("dayLabel"), d.dayLabel},
+            {QStringLiteral("playCount"), d.playCount},
+            {QStringLiteral("listenedSeconds"), d.totalListenedSeconds},
+            {QStringLiteral("minutes"), qRound(d.totalListenedSeconds / 60.0)},
+            {QStringLiteral("ratio"), maxDailySec > 0 ? static_cast<double>(d.totalListenedSeconds) / static_cast<double>(maxDailySec) : 0.0},
+        });
+    }
+
+    QVariantList tracksList;
+    tracksList.reserve(summary.topTracks.size());
+    for (int i = 0; i < summary.topTracks.size(); ++i) {
+        const auto &t = summary.topTracks.at(i);
+        QVariantList artists;
+        if (!t.artist.isEmpty()) {
+            artists.append(QVariantMap{
+                {QStringLiteral("name"), t.artist},
+                {QStringLiteral("browseId"), t.artistBrowseId},
+            });
+        }
+        tracksList.append(QVariantMap{
+            {QStringLiteral("rank"), i + 1},
+            {QStringLiteral("videoId"), t.videoId},
+            {QStringLiteral("title"), t.title},
+            {QStringLiteral("artistDisplay"), t.artist},
+            {QStringLiteral("artists"), artists},
+            {QStringLiteral("primaryArtistBrowseId"), t.artistBrowseId},
+            {QStringLiteral("albumTitle"), t.album},
+            {QStringLiteral("albumBrowseId"), t.albumBrowseId},
+            {QStringLiteral("thumbnailUrl"), t.thumbnailUrl},
+            {QStringLiteral("imageSource"), artworkUrlFor(t.thumbnailUrl)},
+            {QStringLiteral("durationSeconds"), t.durationSeconds},
+            {QStringLiteral("durationText"), formatDuration(t.durationSeconds)},
+            {QStringLiteral("playCount"), t.playCount},
+            {QStringLiteral("listenedSeconds"), t.totalListenedSeconds},
+            {QStringLiteral("listenedFormatted"), formatDurationHuman(t.totalListenedSeconds)},
+        });
+    }
+
+    QVariantList artistsList;
+    artistsList.reserve(summary.topArtists.size());
+    for (int i = 0; i < summary.topArtists.size(); ++i) {
+        const auto &a = summary.topArtists.at(i);
+        artistsList.append(QVariantMap{
+            {QStringLiteral("rank"), i + 1},
+            {QStringLiteral("name"), a.artist},
+            {QStringLiteral("browseId"), a.artistBrowseId},
+            {QStringLiteral("thumbnailUrl"), a.thumbnailUrl},
+            {QStringLiteral("imageSource"), artworkUrlFor(a.thumbnailUrl)},
+            {QStringLiteral("playCount"), a.playCount},
+            {QStringLiteral("uniqueTracks"), a.uniqueTracks},
+            {QStringLiteral("listenedSeconds"), a.totalListenedSeconds},
+            {QStringLiteral("listenedFormatted"), formatDurationHuman(a.totalListenedSeconds)},
+        });
+    }
+
+    QVariantList albumsList;
+    albumsList.reserve(summary.topAlbums.size());
+    for (int i = 0; i < summary.topAlbums.size(); ++i) {
+        const auto &al = summary.topAlbums.at(i);
+        albumsList.append(QVariantMap{
+            {QStringLiteral("rank"), i + 1},
+            {QStringLiteral("title"), al.album},
+            {QStringLiteral("browseId"), al.albumBrowseId},
+            {QStringLiteral("artist"), al.artist},
+            {QStringLiteral("artistBrowseId"), al.artistBrowseId},
+            {QStringLiteral("thumbnailUrl"), al.thumbnailUrl},
+            {QStringLiteral("imageSource"), artworkUrlFor(al.thumbnailUrl)},
+            {QStringLiteral("playCount"), al.playCount},
+            {QStringLiteral("listenedSeconds"), al.totalListenedSeconds},
+            {QStringLiteral("listenedFormatted"), formatDurationHuman(al.totalListenedSeconds)},
+        });
+    }
+
+    m_listeningStats = QVariantMap{
+        {QStringLiteral("timeframe"), m_statsTimeframe},
+        {QStringLiteral("totalListenedSeconds"), summary.totalListenedSeconds},
+        {QStringLiteral("totalListenedFormatted"), formatDurationHuman(summary.totalListenedSeconds)},
+        {QStringLiteral("totalPlays"), summary.totalPlays},
+        {QStringLiteral("uniqueTracks"), summary.uniqueTracks},
+        {QStringLiteral("uniqueArtists"), summary.uniqueArtists},
+        {QStringLiteral("uniqueAlbums"), summary.uniqueAlbums},
+        {QStringLiteral("maxDailySeconds"), maxDailySec},
+        {QStringLiteral("maxDailyMinutes"), qRound(maxDailySec / 60.0)},
+        {QStringLiteral("dailyActivity"), dailyList},
+        {QStringLiteral("topTracks"), tracksList},
+        {QStringLiteral("topArtists"), artistsList},
+        {QStringLiteral("topAlbums"), albumsList},
+    };
+    emit listeningStatsChanged();
+}
+
+void AppController::clearListeningStats()
+{
+    if (m_db) {
+        m_db->clearListeningStats();
+    }
+    loadListeningStats();
+    emit statusToastRequested(QStringLiteral("Listening stats cleared"));
 }
 
 } // namespace KytMusic

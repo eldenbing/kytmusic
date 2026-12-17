@@ -128,6 +128,10 @@ PlaybackController::PlaybackController(QueueManager *queue,
     connect(m_queue, &QueueManager::currentTrackChanged, this, &PlaybackController::onCurrentTrackChanged);
     connect(m_queue, &QueueManager::currentTrackMetadataChanged, this, &PlaybackController::currentTrackChanged);
     connect(m_queue, &QueueManager::restartCurrentRequested, this, [this]() {
+        flushListenSession(true);
+        if (currentTrack().isValid()) {
+            startListenSession(currentTrack());
+        }
         m_mpv->seek(0.0);
         m_mpv->play();
     });
@@ -141,6 +145,7 @@ PlaybackController::PlaybackController(QueueManager *queue,
 
     if (m_auth) {
         connect(m_auth, &AuthManager::beforeAnonymousModeEntered, this, [this]() {
+            flushListenSession(true);
             if (m_queue) {
                 m_queue->saveState(m_mpv ? m_mpv->position() : 0.0);
             }
@@ -161,19 +166,41 @@ PlaybackController::PlaybackController(QueueManager *queue,
         }
     });
 
+    m_listenTrackTimer.setInterval(2000);
+    connect(&m_listenTrackTimer, &QTimer::timeout, this, [this]() {
+        if (m_mpv && m_mpv->isPlaying()) {
+            flushListenSession(false);
+        }
+    });
+
     connect(m_mpv, &MpvController::playbackStateChanged, this, [this]() {
         const bool playing = m_mpv && m_mpv->isPlaying();
         if (playing) {
+            if (!m_listenSession.track.isValid() && currentTrack().isValid()) {
+                startListenSession(currentTrack());
+            }
+            if (!isAnonymous() && m_listenSession.track.isValid()) {
+                m_listenSession.lastTickMs = QDateTime::currentMSecsSinceEpoch();
+                if (!m_listenSession.nowPlayingSent) {
+                    m_listenSession.nowPlayingSent = true;
+                    emit trackNowPlayingForScrobble(m_listenSession.track);
+                }
+            }
             if (!m_watchtimeTimer.isActive()) {
                 m_watchtimeTimer.start();
             }
             if (!m_persistPosTimer.isActive()) {
                 m_persistPosTimer.start();
             }
+            if (!m_listenTrackTimer.isActive()) {
+                m_listenTrackTimer.start();
+            }
         } else {
             const bool wasPersisting = m_persistPosTimer.isActive();
             m_watchtimeTimer.stop();
             m_persistPosTimer.stop();
+            m_listenTrackTimer.stop();
+            flushListenSession(false);
             if (wasPersisting && !isAnonymous() && m_queue && m_mpv
                 && m_mpv->playbackState() == MpvController::PlaybackState::Paused) {
                 m_queue->saveState(m_mpv->position());
@@ -186,6 +213,11 @@ PlaybackController::PlaybackController(QueueManager *queue,
     m_prefetchTimer.setSingleShot(true);
     m_prefetchTimer.setInterval(1200);
     connect(&m_prefetchTimer, &QTimer::timeout, this, &PlaybackController::prefetchUpcoming);
+}
+
+PlaybackController::~PlaybackController()
+{
+    flushListenSession(true);
 }
 
 bool PlaybackController::isAnonymous() const
@@ -336,11 +368,13 @@ void PlaybackController::clearError()
 
 void PlaybackController::onCurrentTrackChanged()
 {
+    flushListenSession(true);
     emit currentTrackChanged();
     m_availabilityTimer.stop();
     m_prefetchTimer.stop();
     const TrackItem track = currentTrack();
     if (!track.isValid()) {
+        m_listenSession = ActiveListenSession{};
         ++m_loadGeneration;
         m_activeVideoId.clear();
         m_currentResolveTier = 0;
@@ -361,6 +395,7 @@ void PlaybackController::onCurrentTrackChanged()
     }
 
     if (m_restoringSession) {
+        m_listenSession = ActiveListenSession{};
         m_currentResolveTier = 0;
         m_activeVideoId = track.videoId;
         m_nextMetaFetchedForCurrent = false;
@@ -377,6 +412,7 @@ void PlaybackController::onCurrentTrackChanged()
     }
     m_activeVideoId = effectiveTrack.videoId;
     m_activeCpn = InnertubeClient::generateCpn();
+    startListenSession(effectiveTrack);
     clearError();
 
     m_creditsBrowseId.clear();
@@ -430,6 +466,9 @@ void PlaybackController::onPlayRequestedWhenStopped()
     }
     m_activeVideoId = effectiveTrack.videoId;
     m_activeCpn = InnertubeClient::generateCpn();
+    if (m_listenSession.track.videoId != effectiveTrack.videoId) {
+        startListenSession(effectiveTrack);
+    }
     clearError();
 
     const double startPos = m_pendingStartPosition;
@@ -566,6 +605,7 @@ void PlaybackController::prefetchUpcoming()
 
 void PlaybackController::onTrackFinishedEof()
 {
+    flushListenSession(true);
     if (!m_queue->advanceNext(true)) {
         m_mpv->stop();
     }
@@ -696,6 +736,9 @@ void PlaybackController::fetchNextMetadataForTrack(const TrackItem &track)
                                          if ((artworkUpgraded || metadataUpgraded) && m_queue
                                              && m_queue->currentTrack().videoId == track.videoId) {
                                              m_queue->replaceTrackAt(m_queue->currentIndex(), enriched, false);
+                                             if (m_listenSession.track.videoId == enriched.videoId) {
+                                                 m_listenSession.track = enriched;
+                                             }
                                              if (artworkUpgraded) {
                                                  updateArtworkForTrack(enriched);
                                              }
@@ -1136,6 +1179,9 @@ void PlaybackController::tryResolveExplicitAudioInBackground(const TrackItem &tr
                                    if (m_queue && m_queue->currentTrack().videoId == origId) {
                                        m_queue->replaceTrackAt(m_queue->currentIndex(), upgraded, false);
                                    }
+                                   if (m_listenSession.track.videoId == origId) {
+                                       m_listenSession.track = upgraded;
+                                   }
                                    m_activeVideoId = upgraded.videoId;
                                    emit currentTrackChanged();
                                    emit trackVersionResolved(origId, upgraded);
@@ -1171,8 +1217,10 @@ void PlaybackController::applyManualVersionSelection(const TrackItem &sourceTrac
         if (m_queue) {
             m_queue->replaceTrackAt(m_queue->currentIndex(), activeMerged, false);
         }
+        flushListenSession(true);
         m_activeVideoId = activeMerged.videoId;
         m_activeCpn = InnertubeClient::generateCpn();
+        startListenSession(activeMerged);
         clearError();
         emit currentTrackChanged();
         emit trackVersionResolved(sourceTrack.videoId, activeMerged);
@@ -1196,6 +1244,98 @@ void PlaybackController::clearVersionCaches()
     m_streamCreditsCache.clear();
     if (m_db) {
         m_db->clearTrackVersionOverrides(true);
+    }
+}
+
+double PlaybackController::playCountThresholdSeconds(int durationSeconds)
+{
+    return (durationSeconds > 0) ? qMin(30.0, durationSeconds * 0.5) : 30.0;
+}
+
+double PlaybackController::scrobbleThresholdSeconds(int durationSeconds)
+{
+    return (durationSeconds > 0) ? qMin(240.0, durationSeconds * 0.5) : 30.0;
+}
+
+void PlaybackController::startListenSession(const TrackItem &track)
+{
+    m_listenSession = ActiveListenSession{};
+    if (!track.isValid() || isAnonymous()) {
+        return;
+    }
+    m_listenSession.track = track;
+    m_listenSession.startedAtEpoch = QDateTime::currentSecsSinceEpoch();
+    if (m_mpv && m_mpv->isPlaying()) {
+        m_listenSession.lastTickMs = QDateTime::currentMSecsSinceEpoch();
+        m_listenSession.nowPlayingSent = true;
+        emit trackNowPlayingForScrobble(track);
+    }
+}
+
+void PlaybackController::flushListenSession(bool finalizing)
+{
+    if (!m_listenSession.track.isValid() || isAnonymous()) {
+        if (finalizing) {
+            m_listenSession = ActiveListenSession{};
+        } else {
+            m_listenSession.lastTickMs = 0;
+        }
+        return;
+    }
+
+    if (m_listenSession.lastTickMs > 0) {
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        const double deltaSec = qBound(0.0, (nowMs - m_listenSession.lastTickMs) / 1000.0, 5.0);
+        m_listenSession.accumulatedSeconds += deltaSec;
+        m_listenSession.lastTickMs = finalizing ? 0 : nowMs;
+    }
+
+    const int dur = m_listenSession.track.durationSeconds > 0
+                        ? m_listenSession.track.durationSeconds
+                        : static_cast<int>(m_mpv ? m_mpv->duration() : 0.0);
+
+    if (!m_listenSession.playRecorded && m_listenSession.accumulatedSeconds >= playCountThresholdSeconds(dur)) {
+        PlayEventRecord ev;
+        ev.videoId = m_listenSession.track.videoId;
+        ev.title = m_listenSession.track.title;
+        ev.artist = m_listenSession.track.artistDisplay();
+        ev.artistBrowseId = m_listenSession.track.artists.isEmpty()
+                                ? QString()
+                                : m_listenSession.track.artists.first().browseId;
+        ev.album = m_listenSession.track.album.title;
+        ev.albumBrowseId = m_listenSession.track.album.browseId;
+        ev.thumbnailUrl = m_listenSession.track.thumbnailUrl;
+        ev.durationSeconds = dur;
+        ev.listenedSeconds = qMax(1, qRound(m_listenSession.accumulatedSeconds));
+        ev.playedAtEpoch = m_listenSession.startedAtEpoch;
+
+        if (m_db) {
+            m_listenSession.dbEventId = m_db->recordPlayEvent(ev);
+        }
+        m_listenSession.playRecorded = true;
+        m_listenSession.lastSavedListenedSeconds = ev.listenedSeconds;
+        emit listeningStatsUpdated();
+    } else if (m_listenSession.playRecorded && m_listenSession.dbEventId > 0) {
+        const int listened = qMax(1, qRound(m_listenSession.accumulatedSeconds));
+        if (m_db && (finalizing || listened - m_listenSession.lastSavedListenedSeconds >= 10)) {
+            m_db->updatePlayEventListenedSeconds(m_listenSession.dbEventId, listened);
+            m_listenSession.lastSavedListenedSeconds = listened;
+            if (finalizing) {
+                emit listeningStatsUpdated();
+            }
+        }
+    }
+
+    if (!m_listenSession.scrobbleSignaled && (dur <= 0 || dur >= 30)
+        && m_listenSession.accumulatedSeconds >= scrobbleThresholdSeconds(dur)) {
+        m_listenSession.scrobbleSignaled = true;
+        emit trackScrobbleQualified(m_listenSession.track,
+                                    m_listenSession.startedAtEpoch,
+                                    qMax(1, qRound(m_listenSession.accumulatedSeconds)));
+    }
+
+    if (finalizing) {
+        m_listenSession = ActiveListenSession{};
     }
 }
 

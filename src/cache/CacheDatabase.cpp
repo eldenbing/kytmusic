@@ -1,5 +1,6 @@
 #include "CacheDatabase.h"
 
+#include <QDate>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -8,6 +9,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
+#include <QTime>
 
 namespace KytMusic {
 
@@ -117,6 +119,21 @@ bool CacheDatabase::initialize()
         "status TEXT NOT NULL, "
         "error_message TEXT NOT NULL, "
         "downloaded_at INTEGER NOT NULL)"));
+    q.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS play_events ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "video_id TEXT NOT NULL, "
+        "title TEXT NOT NULL, "
+        "artist TEXT NOT NULL, "
+        "artist_browse_id TEXT NOT NULL, "
+        "album TEXT NOT NULL, "
+        "album_browse_id TEXT NOT NULL, "
+        "thumbnail_url TEXT NOT NULL, "
+        "duration_seconds INTEGER NOT NULL DEFAULT 0, "
+        "listened_seconds INTEGER NOT NULL DEFAULT 0, "
+        "played_at INTEGER NOT NULL)"));
+    q.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_play_events_played_at ON play_events(played_at)"));
+    q.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_play_events_video_id ON play_events(video_id)"));
 
     m_initialized = true;
     return true;
@@ -671,6 +688,229 @@ void CacheDatabase::clearDownloads()
     }
     QSqlQuery q(QSqlDatabase::database(m_connectionName));
     q.exec(QStringLiteral("DELETE FROM downloaded_tracks"));
+}
+
+qint64 CacheDatabase::recordPlayEvent(const PlayEventRecord &event)
+{
+    if (!isOpen() || event.videoId.trimmed().isEmpty()) {
+        return -1;
+    }
+    auto nn = [](const QString &s) { return s.isNull() ? QStringLiteral("") : s; };
+    const qint64 playedAt = event.playedAtEpoch > 0 ? event.playedAtEpoch : QDateTime::currentSecsSinceEpoch();
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral(
+        "INSERT INTO play_events"
+        "(video_id, title, artist, artist_browse_id, album, album_browse_id, thumbnail_url, "
+        "duration_seconds, listened_seconds, played_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+    q.addBindValue(nn(event.videoId.trimmed()));
+    q.addBindValue(nn(event.title));
+    q.addBindValue(nn(event.artist));
+    q.addBindValue(nn(event.artistBrowseId));
+    q.addBindValue(nn(event.album));
+    q.addBindValue(nn(event.albumBrowseId));
+    q.addBindValue(nn(event.thumbnailUrl));
+    q.addBindValue(qMax(0, event.durationSeconds));
+    q.addBindValue(qMax(0, event.listenedSeconds));
+    q.addBindValue(playedAt);
+    if (!q.exec()) {
+        return -1;
+    }
+    return q.lastInsertId().toLongLong();
+}
+
+bool CacheDatabase::updatePlayEventListenedSeconds(qint64 eventId, int listenedSeconds)
+{
+    if (!isOpen() || eventId <= 0) {
+        return false;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral(
+        "UPDATE play_events SET listened_seconds = MAX(listened_seconds, ?) WHERE id = ?"));
+    q.addBindValue(qMax(0, listenedSeconds));
+    q.addBindValue(eventId);
+    return q.exec();
+}
+
+ListeningStatsSummary CacheDatabase::queryListeningStats(const QString &timeframe,
+                                                           int topLimit,
+                                                           qint64 nowEpochOverride) const
+{
+    ListeningStatsSummary summary;
+    if (!isOpen()) {
+        return summary;
+    }
+
+    const qint64 now = (nowEpochOverride > 0) ? nowEpochOverride : QDateTime::currentSecsSinceEpoch();
+    const QString tf = timeframe.trimmed().toLower();
+    qint64 since = 0;
+    if (tf == QStringLiteral("7d")) {
+        since = now - 7LL * 86400LL;
+    } else if (tf == QStringLiteral("30d")) {
+        since = now - 30LL * 86400LL;
+    }
+
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+
+    // 1. Totals
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral(
+            "SELECT COALESCE(SUM(listened_seconds), 0), "
+            "COUNT(*), "
+            "COUNT(DISTINCT video_id), "
+            "COUNT(DISTINCT CASE WHEN TRIM(artist) != '' THEN LOWER(TRIM(artist)) END), "
+            "COUNT(DISTINCT CASE WHEN TRIM(album) != '' THEN LOWER(TRIM(album)) END) "
+            "FROM play_events "
+            "WHERE played_at >= ?"));
+        q.addBindValue(since);
+        if (q.exec() && q.next()) {
+            summary.totalListenedSeconds = q.value(0).toLongLong();
+            summary.totalPlays = q.value(1).toInt();
+            summary.uniqueTracks = q.value(2).toInt();
+            summary.uniqueArtists = q.value(3).toInt();
+            summary.uniqueAlbums = q.value(4).toInt();
+        }
+    }
+
+    // 2. Daily activity buckets
+    const int numDays = (tf == QStringLiteral("7d")) ? 7 : 14;
+    const QDate today = QDateTime::fromSecsSinceEpoch(now).date();
+    const QDate startDate = today.addDays(-(numDays - 1));
+    summary.dailyActivity.reserve(numDays);
+    for (int i = 0; i < numDays; ++i) {
+        const QDate d = startDate.addDays(i);
+        DailyListeningStat day;
+        day.dateIso = d.toString(Qt::ISODate);
+        day.dayLabel = (numDays <= 7) ? d.toString(QStringLiteral("ddd")) : d.toString(QStringLiteral("MMM d"));
+        summary.dailyActivity.append(std::move(day));
+    }
+
+    const qint64 windowStartEpoch = QDateTime(startDate, QTime(0, 0)).toSecsSinceEpoch();
+    const qint64 activitySince = qMax(since, windowStartEpoch);
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral(
+            "SELECT played_at, listened_seconds FROM play_events WHERE played_at >= ? AND played_at <= ?"));
+        q.addBindValue(activitySince);
+        q.addBindValue(now);
+        if (q.exec()) {
+            while (q.next()) {
+                const qint64 ts = q.value(0).toLongLong();
+                const int sec = qMax(0, q.value(1).toInt());
+                const QDate d = QDateTime::fromSecsSinceEpoch(ts).date();
+                const qint64 idx = startDate.daysTo(d);
+                if (idx >= 0 && idx < summary.dailyActivity.size()) {
+                    summary.dailyActivity[idx].playCount += 1;
+                    summary.dailyActivity[idx].totalListenedSeconds += sec;
+                }
+            }
+        }
+    }
+
+    const int limit = qBound(1, topLimit, 50);
+
+    // 3. Top Tracks
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral(
+            "SELECT video_id, MAX(title), MAX(artist), MAX(artist_browse_id), "
+            "MAX(album), MAX(album_browse_id), MAX(thumbnail_url), "
+            "MAX(duration_seconds), COUNT(*) AS play_count, "
+            "COALESCE(SUM(listened_seconds), 0) AS total_listened "
+            "FROM play_events "
+            "WHERE played_at >= ? "
+            "GROUP BY video_id "
+            "ORDER BY play_count DESC, total_listened DESC, MAX(played_at) DESC "
+            "LIMIT ?"));
+        q.addBindValue(since);
+        q.addBindValue(limit);
+        if (q.exec()) {
+            while (q.next()) {
+                TopTrackStat t;
+                t.videoId = q.value(0).toString();
+                t.title = q.value(1).toString();
+                t.artist = q.value(2).toString();
+                t.artistBrowseId = q.value(3).toString();
+                t.album = q.value(4).toString();
+                t.albumBrowseId = q.value(5).toString();
+                t.thumbnailUrl = q.value(6).toString();
+                t.durationSeconds = q.value(7).toInt();
+                t.playCount = q.value(8).toInt();
+                t.totalListenedSeconds = q.value(9).toLongLong();
+                summary.topTracks.append(std::move(t));
+            }
+        }
+    }
+
+    // 4. Top Artists
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral(
+            "SELECT MAX(artist), MAX(artist_browse_id), MAX(thumbnail_url), "
+            "COUNT(*) AS play_count, COUNT(DISTINCT video_id) AS unique_tracks, "
+            "COALESCE(SUM(listened_seconds), 0) AS total_listened "
+            "FROM play_events "
+            "WHERE played_at >= ? AND TRIM(artist) != '' "
+            "GROUP BY LOWER(TRIM(artist)) "
+            "ORDER BY play_count DESC, total_listened DESC "
+            "LIMIT ?"));
+        q.addBindValue(since);
+        q.addBindValue(limit);
+        if (q.exec()) {
+            while (q.next()) {
+                TopArtistStat a;
+                a.artist = q.value(0).toString();
+                a.artistBrowseId = q.value(1).toString();
+                a.thumbnailUrl = q.value(2).toString();
+                a.playCount = q.value(3).toInt();
+                a.uniqueTracks = q.value(4).toInt();
+                a.totalListenedSeconds = q.value(5).toLongLong();
+                summary.topArtists.append(std::move(a));
+            }
+        }
+    }
+
+    // 5. Top Albums
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral(
+            "SELECT MAX(album), MAX(album_browse_id), MAX(artist), MAX(artist_browse_id), "
+            "MAX(thumbnail_url), COUNT(*) AS play_count, "
+            "COALESCE(SUM(listened_seconds), 0) AS total_listened "
+            "FROM play_events "
+            "WHERE played_at >= ? AND TRIM(album) != '' "
+            "GROUP BY CASE WHEN album_browse_id != '' THEN album_browse_id "
+            "ELSE LOWER(TRIM(album)) || char(31) || LOWER(TRIM(artist)) END "
+            "ORDER BY play_count DESC, total_listened DESC "
+            "LIMIT ?"));
+        q.addBindValue(since);
+        q.addBindValue(limit);
+        if (q.exec()) {
+            while (q.next()) {
+                TopAlbumStat al;
+                al.album = q.value(0).toString();
+                al.albumBrowseId = q.value(1).toString();
+                al.artist = q.value(2).toString();
+                al.artistBrowseId = q.value(3).toString();
+                al.thumbnailUrl = q.value(4).toString();
+                al.playCount = q.value(5).toInt();
+                al.totalListenedSeconds = q.value(6).toLongLong();
+                summary.topAlbums.append(std::move(al));
+            }
+        }
+    }
+
+    return summary;
+}
+
+bool CacheDatabase::clearListeningStats()
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    return q.exec(QStringLiteral("DELETE FROM play_events"));
 }
 
 } // namespace KytMusic

@@ -134,6 +134,7 @@ Kirigami.ApplicationWindow {
         case 8: return i18n("Settings")
         case 9: return i18n("Discover")
         case 10: return i18n("Downloads")
+        case 11: return i18n("Stats")
         default: return i18n("KytMusic")
         }
     }
@@ -276,6 +277,10 @@ Kirigami.ApplicationWindow {
             appController.loadHome()
             return
         }
+        if (root.currentNavIndex === 11) {
+            appController.loadListeningStats()
+            return
+        }
         const libTab = libraryTabForNavIndex(root.currentNavIndex)
         if (libTab >= 0) {
             appController.loadLibraryTab(libTab)
@@ -316,6 +321,9 @@ Kirigami.ApplicationWindow {
             break
         case 9:
             pageStack.push(discoverPageComponent)
+            break
+        case 11:
+            pageStack.push(statsPageComponent)
             break
         }
     }
@@ -556,7 +564,8 @@ Kirigami.ApplicationWindow {
                                 { idx: 5, label: i18n("Artists"), icon: "view-media-artist" },
                                 { idx: 6, label: i18n("History"), icon: "document-open-recent" },
                                 { idx: 7, label: i18n("Uploads"), icon: "cloud-upload" },
-                                { idx: 10, label: i18n("Downloads"), icon: "download" }
+                                { idx: 10, label: i18n("Downloads"), icon: "download" },
+                                { idx: 11, label: i18n("Stats"), icon: "view-statistics" }
                             ]
                             delegate: SidebarNavItem {
                                 required property var modelData
@@ -999,6 +1008,7 @@ Kirigami.ApplicationWindow {
                     showRefresh: !root.nowPlayingOpen && (root.currentNavIndex === 0
                                                           || (root.currentNavIndex >= 2 && root.currentNavIndex <= 7)
                                                           || root.currentNavIndex === 10
+                                                          || root.currentNavIndex === 11
                                                           || (pageStack.currentItem && pageStack.currentItem.objectName === "detailPage"))
                     showNewPlaylist: !root.nowPlayingOpen
                                      && root.currentNavIndex === 3
@@ -1212,6 +1222,15 @@ Kirigami.ApplicationWindow {
     Component {
         id: discoverPageComponent
         DiscoverPage {
+            onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
+            onAddTrackToPlaylist: function(t) { root.openPlaylistPicker(t) }
+            onSwitchVersion: function(t) { root.openSwitchVersion(t) }
+        }
+    }
+
+    Component {
+        id: statsPageComponent
+        StatsPage {
             onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
             onAddTrackToPlaylist: function(t) { root.openPlaylistPicker(t) }
             onSwitchVersion: function(t) { root.openSwitchVersion(t) }

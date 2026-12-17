@@ -53,6 +53,70 @@ struct DownloadedTrack {
     qint64 downloadedAt = 0;
 };
 
+struct PlayEventRecord {
+    QString videoId;
+    QString title;
+    QString artist;
+    QString artistBrowseId;
+    QString album;
+    QString albumBrowseId;
+    QString thumbnailUrl;
+    int durationSeconds = 0;
+    int listenedSeconds = 0;
+    qint64 playedAtEpoch = 0;
+};
+
+struct TopTrackStat {
+    QString videoId;
+    QString title;
+    QString artist;
+    QString artistBrowseId;
+    QString album;
+    QString albumBrowseId;
+    QString thumbnailUrl;
+    int durationSeconds = 0;
+    int playCount = 0;
+    qint64 totalListenedSeconds = 0;
+};
+
+struct TopArtistStat {
+    QString artist;
+    QString artistBrowseId;
+    QString thumbnailUrl;
+    int playCount = 0;
+    int uniqueTracks = 0;
+    qint64 totalListenedSeconds = 0;
+};
+
+struct TopAlbumStat {
+    QString album;
+    QString albumBrowseId;
+    QString artist;
+    QString artistBrowseId;
+    QString thumbnailUrl;
+    int playCount = 0;
+    qint64 totalListenedSeconds = 0;
+};
+
+struct DailyListeningStat {
+    QString dateIso;
+    QString dayLabel;
+    int playCount = 0;
+    qint64 totalListenedSeconds = 0;
+};
+
+struct ListeningStatsSummary {
+    qint64 totalListenedSeconds = 0;
+    int totalPlays = 0;
+    int uniqueTracks = 0;
+    int uniqueArtists = 0;
+    int uniqueAlbums = 0;
+    QList<DailyListeningStat> dailyActivity;
+    QList<TopTrackStat> topTracks;
+    QList<TopArtistStat> topArtists;
+    QList<TopAlbumStat> topAlbums;
+};
+
 class CacheDatabase
 {
 public:
@@ -99,6 +163,13 @@ public:
     std::optional<DownloadedTrack> downloadedTrack(const QString &videoId) const;
     QList<DownloadedTrack> allDownloads() const;
     void clearDownloads();
+
+    qint64 recordPlayEvent(const PlayEventRecord &event);
+    bool updatePlayEventListenedSeconds(qint64 eventId, int listenedSeconds);
+    ListeningStatsSummary queryListeningStats(const QString &timeframe,
+                                                int topLimit = 10,
+                                                qint64 nowEpochOverride = 0) const;
+    bool clearListeningStats();
 
 private:
     QString m_dbPath;

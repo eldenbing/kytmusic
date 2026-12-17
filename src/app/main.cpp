@@ -10,6 +10,7 @@
 #ifndef Q_OS_WIN
 #include "desktop/MprisController.h"
 #endif
+#include "desktop/Scrobbler.h"
 #include "desktop/TrayController.h"
 #include "kytmusic.h"
 #include "models/LyricsModel.h"
@@ -209,6 +210,9 @@ int main(int argc, char *argv[])
     auto *discordRpc = new KytMusic::DiscordRpcController(playbackController, mpvController, authManager, &app);
     discordRpc->start();
 
+    auto *scrobbler = new KytMusic::Scrobbler(playbackController, authManager, &app);
+    scrobbler->loadSecrets();
+
     qmlRegisterUncreatableType<KytMusic::MpvController>("org.kde.kytmusic", 1, 0, "MpvController",
                                                         QStringLiteral("Enums only"));
     qmlRegisterUncreatableType<KytMusic::QueueManager>("org.kde.kytmusic", 1, 0, "QueueManager",
@@ -236,6 +240,7 @@ int main(int argc, char *argv[])
     ctx->setContextProperty(QStringLiteral("downloadManager"), downloadManager);
     ctx->setContextProperty(QStringLiteral("desktopIntegration"), desktop);
     ctx->setContextProperty(QStringLiteral("discordRpc"), discordRpc);
+    ctx->setContextProperty(QStringLiteral("scrobbler"), scrobbler);
     ctx->setContextProperty(QStringLiteral("ytmSettings"), KytMusicSettings::self());
     ctx->setContextProperty(QStringLiteral("initialUseSystemWindowFrame"), KytMusicSettings::self()->useSystemWindowFrame());
 

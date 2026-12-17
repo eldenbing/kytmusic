@@ -1307,6 +1307,282 @@ Kirigami.ScrollablePage {
             }
         }
 
+        // Scrobbling Section
+        SettingsCard {
+            heading: i18n("Scrobbling (ListenBrainz & Last.fm)")
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.CheckBox {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Scrobble played tracks to ListenBrainz")
+                    font.pixelSize: Theme.fontBody
+                    checked: ytmSettings.listenBrainzEnabled
+                    onToggled: {
+                        ytmSettings.listenBrainzEnabled = checked
+                        ytmSettings.save()
+                    }
+                }
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: lbBadgeLbl.implicitWidth + Theme.px(14)
+                    implicitHeight: Theme.px(22)
+                    radius: Theme.radiusPill
+                    color: scrobbler.listenBrainzHasToken ? Theme.accentSubtle : Theme.glassSurface
+
+                    Controls.Label {
+                        id: lbBadgeLbl
+                        anchors.centerIn: parent
+                        text: scrobbler.listenBrainzStatus
+                        color: scrobbler.listenBrainzHasToken ? Theme.textPrimary : Theme.textMuted
+                        font.pixelSize: Theme.fontXs
+                        font.weight: Font.Medium
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("User Token")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.TextField {
+                    id: lbTokenField
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    echoMode: TextInput.Password
+                    placeholderText: scrobbler.listenBrainzHasToken
+                                     ? i18n("Token stored in Keychain (paste new token to replace)")
+                                     : i18n("Paste ListenBrainz user token…")
+                    font.pixelSize: Theme.fontBody
+                    font.family: "monospace"
+                }
+
+                Controls.Button {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Save & Verify")
+                    font.pixelSize: Theme.fontBody
+                    enabled: !scrobbler.busy && lbTokenField.text.trim().length > 0
+                    onClicked: {
+                        scrobbler.saveListenBrainzToken(lbTokenField.text)
+                        lbTokenField.text = ""
+                    }
+                }
+
+                Controls.Button {
+                    visible: scrobbler.listenBrainzHasToken
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Clear")
+                    font.pixelSize: Theme.fontBody
+                    enabled: !scrobbler.busy
+                    onClicked: scrobbler.clearListenBrainzToken()
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: Theme.hairline
+                opacity: 0.7
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.CheckBox {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Scrobble played tracks to Last.fm")
+                    font.pixelSize: Theme.fontBody
+                    checked: ytmSettings.lastFmEnabled
+                    onToggled: {
+                        ytmSettings.lastFmEnabled = checked
+                        ytmSettings.save()
+                    }
+                }
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: lfmBadgeLbl.implicitWidth + Theme.px(14)
+                    implicitHeight: Theme.px(22)
+                    radius: Theme.radiusPill
+                    color: scrobbler.lastFmConfigured ? Theme.accentSubtle : Theme.glassSurface
+
+                    Controls.Label {
+                        id: lfmBadgeLbl
+                        anchors.centerIn: parent
+                        text: scrobbler.lastFmStatus
+                        color: scrobbler.lastFmConfigured ? Theme.textPrimary : Theme.textMuted
+                        font.pixelSize: Theme.fontXs
+                        font.weight: Font.Medium
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Last.fm API Key")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.TextField {
+                    id: lfmApiKeyField
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    placeholderText: i18n("32-char Last.fm API key")
+                    font.pixelSize: Theme.fontBody
+                    font.family: "monospace"
+                    text: ytmSettings.lastFmApiKey
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("API Secret")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.TextField {
+                    id: lfmApiSecretField
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    echoMode: TextInput.Password
+                    placeholderText: scrobbler.lastFmHasSecret
+                                     ? i18n("Secret stored in Keychain (leave blank to keep)")
+                                     : i18n("Last.fm shared secret")
+                    font.pixelSize: Theme.fontBody
+                    font.family: "monospace"
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Session Key")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.TextField {
+                    id: lfmSessionKeyField
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    echoMode: TextInput.Password
+                    placeholderText: scrobbler.lastFmHasSession
+                                     ? i18n("Session stored in Keychain (optional manual override)")
+                                     : i18n("Populated automatically by browser authorization")
+                    font.pixelSize: Theme.fontBody
+                    font.family: "monospace"
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                Layout.leftMargin: root.labelColWidth + 10
+                spacing: 8
+
+                Controls.Button {
+                    text: i18n("Authorize in Browser")
+                    icon.name: "internet-web-browser"
+                    font.pixelSize: Theme.fontBody
+                    enabled: !scrobbler.busy
+                             && lfmApiKeyField.text.trim().length > 0
+                             && (lfmApiSecretField.text.trim().length > 0 || scrobbler.lastFmHasSecret)
+                    onClicked: {
+                        scrobbler.startLastFmBrowserAuth(lfmApiKeyField.text, lfmApiSecretField.text)
+                        lfmApiSecretField.text = ""
+                    }
+                }
+
+                Controls.Button {
+                    visible: scrobbler.lastFmPendingAuth
+                    text: i18n("Complete Authorization")
+                    icon.name: "dialog-ok-apply"
+                    font.pixelSize: Theme.fontBody
+                    enabled: !scrobbler.busy
+                    onClicked: scrobbler.completeLastFmBrowserAuth()
+                }
+
+                Controls.Button {
+                    text: i18n("Save Credentials")
+                    icon.name: "document-save"
+                    font.pixelSize: Theme.fontBody
+                    enabled: !scrobbler.busy && lfmApiKeyField.text.trim().length > 0
+                    onClicked: {
+                        scrobbler.saveLastFmCredentials(lfmApiKeyField.text,
+                                                        lfmApiSecretField.text,
+                                                        lfmSessionKeyField.text)
+                        lfmApiSecretField.text = ""
+                        lfmSessionKeyField.text = ""
+                    }
+                }
+
+                Controls.Button {
+                    visible: scrobbler.lastFmConfigured || scrobbler.lastFmHasSecret || scrobbler.lastFmHasSession
+                    text: i18n("Disconnect")
+                    icon.name: "edit-clear-all"
+                    font.pixelSize: Theme.fontBody
+                    enabled: !scrobbler.busy
+                    onClicked: scrobbler.clearLastFmCredentials()
+                }
+            }
+
+            Controls.Label {
+                visible: scrobbler.lastScrobbleStatus.length > 0
+                Layout.fillWidth: true
+                text: scrobbler.lastScrobbleStatus
+                color: Theme.textSecondary
+                font.pixelSize: Theme.fontSm
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: i18n("Tokens & secrets are stored in your system Keychain (KWallet / Windows Credential Store) and are paused automatically in Anonymous Mode.")
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontXs
+                wrapMode: Text.WordWrap
+            }
+        }
+
         // Diagnostics & Cache
         SettingsCard {
             heading: i18n("Cache & Stream Diagnostics")
