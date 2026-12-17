@@ -1646,6 +1646,133 @@ private slots:
         QCOMPARE(t.artists.size(), 1);
         QCOMPARE(t.artists.first().browseId, QStringLiteral("UCJDvRiWvolEhRLPAVoOzGTA"));
     }
+
+    void testLikedPlaylistVllmAndContinuations()
+    {
+        const QByteArray vllmRaw = R"json({
+          "contents": {
+            "twoColumnBrowseResultsRenderer": {
+              "tabs": [{
+                "tabRenderer": {
+                  "content": {
+                    "sectionListRenderer": {
+                      "contents": [{
+                        "musicResponsiveHeaderRenderer": {
+                          "title": { "runs": [{ "text": "Liked Music" }] },
+                          "straplineTextOne": { "runs": [{ "text": "Playlist Owner Name" }] },
+                          "subtitle": { "runs": [{ "text": "Auto playlist" }] }
+                        }
+                      }]
+                    }
+                  }
+                }
+              }],
+              "secondaryContents": {
+                "sectionListRenderer": {
+                  "contents": [{
+                    "musicPlaylistShelfRenderer": {
+                      "playlistId": "LM",
+                      "contents": [
+                        {
+                          "musicResponsiveListItemRenderer": {
+                            "playlistItemData": { "videoId": "vid_liked_1" },
+                            "flexColumns": [
+                              { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Track One" }] } } },
+                              { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "3:10" }] } } }
+                            ]
+                          }
+                        },
+                        {
+                          "continuationItemRenderer": {
+                            "continuationEndpoint": {
+                              "continuationCommand": { "token": "VLLM_CONT_1" }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }]
+                }
+              }
+            }
+          }
+        })json";
+
+        const BrowseDetailData vllm = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(vllmRaw).object(), QStringLiteral("VLLM"));
+        QVERIFY(vllm.isPlaylist);
+        QCOMPARE(vllm.playlistId, QStringLiteral("LM"));
+        QCOMPARE(vllm.continuation, QStringLiteral("VLLM_CONT_1"));
+        QCOMPARE(vllm.tracks.size(), 1);
+        QCOMPARE(vllm.tracks.first().likeStatus, QStringLiteral("LIKE"));
+        QVERIFY(vllm.tracks.first().artists.isEmpty());
+
+        const QByteArray appendRaw = R"json({
+          "onResponseReceivedActions": [{
+            "appendContinuationItemsAction": {
+              "continuationItems": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "playlistItemData": { "videoId": "vid_liked_2" },
+                    "flexColumns": [
+                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Track Two" }] } } },
+                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Artist Two" }] } } }
+                    ]
+                  }
+                },
+                {
+                  "continuationItemRenderer": {
+                    "continuationEndpoint": {
+                      "continuationCommand": { "token": "VLLM_CONT_2" }
+                    }
+                  }
+                }
+              ]
+            }
+          }]
+        })json";
+
+        const BrowseDetailData vllmPage2 = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(appendRaw).object(), QStringLiteral("VLLM"));
+        QCOMPARE(vllmPage2.tracks.size(), 1);
+        QCOMPARE(vllmPage2.tracks.first().videoId, QStringLiteral("vid_liked_2"));
+        QCOMPARE(vllmPage2.tracks.first().likeStatus, QStringLiteral("LIKE"));
+        QCOMPARE(vllmPage2.continuation, QStringLiteral("VLLM_CONT_2"));
+
+        const QByteArray librarySongsRaw = R"json({
+          "contents": {
+            "singleColumnBrowseResultsRenderer": {
+              "tabs": [{
+                "tabRenderer": {
+                  "selected": true,
+                  "content": {
+                    "sectionListRenderer": {
+                      "contents": [{
+                        "musicShelfRenderer": {
+                          "contents": [{
+                            "musicResponsiveListItemRenderer": {
+                              "playlistItemData": { "videoId": "vid_album_only" },
+                              "flexColumns": [
+                                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Album Track" }] } } },
+                                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Album Artist" }] } } }
+                              ]
+                            }
+                          }]
+                        }
+                      }]
+                    }
+                  }
+                }
+              }]
+            }
+          }
+        })json";
+
+        const BrowseDetailData libSongs = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(librarySongsRaw).object(), QStringLiteral("FEmusic_liked_videos"));
+        QCOMPARE(libSongs.tracks.size(), 1);
+        QCOMPARE(libSongs.tracks.first().likeStatus, QStringLiteral("INDIFFERENT"));
+    }
 };
 
 QTEST_MAIN(TestInnertubeParser)

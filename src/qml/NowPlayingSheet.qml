@@ -601,7 +601,7 @@ Item {
                         visible: hasAlbum
                         Layout.alignment: Qt.AlignHCenter
                         Layout.maximumWidth: parent.width
-                        implicitWidth: Math.min(parent.width, npAlbumRow.implicitWidth + Theme.px(16))
+                        implicitWidth: Math.min(parent.width, npAlbumLbl.implicitWidth + Theme.px(16))
                         implicitHeight: Theme.px(26)
 
                         Rectangle {
@@ -611,28 +611,15 @@ Item {
                             Behavior on color { ColorAnimation { duration: Theme.durFast } }
                         }
 
-                        RowLayout {
-                            id: npAlbumRow
+                        Controls.Label {
+                            id: npAlbumLbl
                             anchors.centerIn: parent
                             width: Math.min(implicitWidth, parent.width - Theme.px(16))
-                            spacing: Theme.px(6)
-
-                            Kirigami.Icon {
-                                source: "media-album-cover"
-                                Layout.preferredWidth: Theme.iconSm
-                                Layout.preferredHeight: Theme.iconSm
-                                color: (npAlbumBtn.canOpen && npAlbumMouse.containsMouse) ? Theme.textPrimary : Theme.textMuted
-                            }
-
-                            Controls.Label {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: playbackController.currentTrack.albumTitle || ""
-                                color: (npAlbumBtn.canOpen && npAlbumMouse.containsMouse) ? Theme.textPrimary : Theme.textSecondary
-                                font.pixelSize: Theme.fontBody
-                                font.underline: npAlbumBtn.canOpen && npAlbumMouse.containsMouse
-                                elide: Text.ElideRight
-                            }
+                            horizontalAlignment: Text.AlignHCenter
+                            text: playbackController.currentTrack.albumTitle || ""
+                            color: (npAlbumBtn.canOpen && npAlbumMouse.containsMouse) ? Theme.textPrimary : Theme.textSecondary
+                            font.pixelSize: Theme.fontBody
+                            elide: Text.ElideRight
                         }
 
                         MouseArea {

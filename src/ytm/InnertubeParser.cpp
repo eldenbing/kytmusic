@@ -2028,6 +2028,9 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
     detail.continuation = extractContinuationFromArray(sectionList.value(QStringLiteral("continuations")).toArray());
 
     const AlbumRef albumFallback = detail.isAlbum ? AlbumRef{detail.title, detail.browseId} : AlbumRef{};
+    const QList<ArtistRef> trackArtistFallback = (detail.isAlbum || detail.isArtist)
+                                                     ? artistFallback
+                                                     : QList<ArtistRef>{};
     auto applyDetailAlbumArt = [&detail](TrackItem &t) {
         if (!detail.thumbnailUrl.isEmpty()
             && (t.thumbnailUrl.isEmpty()
@@ -2036,6 +2039,16 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                     && InnertubeParser::isVideoThumbnailUrl(t.thumbnailUrl)))) {
             t.thumbnailUrl = detail.thumbnailUrl;
         }
+    };
+    auto extractContItemToken = [](const QJsonObject &obj) {
+        return obj.value(QStringLiteral("continuationItemRenderer"))
+            .toObject()
+            .value(QStringLiteral("continuationEndpoint"))
+            .toObject()
+            .value(QStringLiteral("continuationCommand"))
+            .toObject()
+            .value(QStringLiteral("token"))
+            .toString();
     };
 
     const QJsonObject contContents = root.value(QStringLiteral("continuationContents")).toObject();
@@ -2070,15 +2083,21 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                 detail.continuation = extractContinuationFromArray(plCont.value(QStringLiteral("continuations")).toArray());
             }
             for (const auto &cVal : plCont.value(QStringLiteral("contents")).toArray()) {
-                const QJsonObject item = cVal.toObject().value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
+                const QJsonObject cObj = cVal.toObject();
+                const QJsonObject item = cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
                 if (!item.isEmpty()) {
-                    TrackItem t = trackFromResponsiveListItem(item, albumFallback, artistFallback);
+                    TrackItem t = trackFromResponsiveListItem(item, albumFallback, trackArtistFallback);
                     applyDetailAlbumArt(t);
                     if (!t.setVideoId.isEmpty()) {
                         detail.isEditable = true;
                     }
                     if (t.isValid()) {
                         detail.tracks.append(std::move(t));
+                    }
+                } else if (detail.continuation.isEmpty()) {
+                    const QString tok = extractContItemToken(cObj);
+                    if (!tok.isEmpty()) {
+                        detail.continuation = tok;
                     }
                 }
             }
@@ -2097,15 +2116,21 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                 detail.continuation = extractContinuationFromArray(plShelf.value(QStringLiteral("continuations")).toArray());
             }
             for (const auto &cVal : plShelf.value(QStringLiteral("contents")).toArray()) {
-                const QJsonObject item = cVal.toObject().value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
+                const QJsonObject cObj = cVal.toObject();
+                const QJsonObject item = cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
                 if (!item.isEmpty()) {
-                    TrackItem t = trackFromResponsiveListItem(item, albumFallback, artistFallback);
+                    TrackItem t = trackFromResponsiveListItem(item, albumFallback, trackArtistFallback);
                     applyDetailAlbumArt(t);
                     if (!t.setVideoId.isEmpty()) {
                         detail.isEditable = true;
                     }
                     if (t.isValid()) {
                         detail.tracks.append(std::move(t));
+                    }
+                } else if (detail.continuation.isEmpty()) {
+                    const QString tok = extractContItemToken(cObj);
+                    if (!tok.isEmpty()) {
+                        detail.continuation = tok;
                     }
                 }
             }
@@ -2117,12 +2142,18 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
             HomeShelf parsedShelf = parseMusicShelf(mShelf);
             if (detail.isAlbum || detail.isPlaylist || parsedShelf.isTrackShelf) {
                 for (const auto &cVal : mShelf.value(QStringLiteral("contents")).toArray()) {
-                    const QJsonObject item = cVal.toObject().value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
+                    const QJsonObject cObj = cVal.toObject();
+                    const QJsonObject item = cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
                     if (!item.isEmpty()) {
-                        TrackItem t = trackFromResponsiveListItem(item, albumFallback, artistFallback);
+                        TrackItem t = trackFromResponsiveListItem(item, albumFallback, trackArtistFallback);
                         applyDetailAlbumArt(t);
                         if (t.isValid()) {
                             detail.tracks.append(std::move(t));
+                        }
+                    } else if (detail.continuation.isEmpty()) {
+                        const QString tok = extractContItemToken(cObj);
+                        if (!tok.isEmpty()) {
+                            detail.continuation = tok;
                         }
                     }
                 }
@@ -2155,8 +2186,35 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
         }
     }
 
-    if (browseId == QStringLiteral("FEmusic_liked_videos")
-        || browseId == QStringLiteral("LM")
+    for (const auto &actVal : root.value(QStringLiteral("onResponseReceivedActions")).toArray()) {
+        const QJsonObject appendAction = actVal.toObject()
+                                               .value(QStringLiteral("appendContinuationItemsAction"))
+                                               .toObject();
+        if (appendAction.isEmpty()) {
+            continue;
+        }
+        for (const auto &cVal : appendAction.value(QStringLiteral("continuationItems")).toArray()) {
+            const QJsonObject cObj = cVal.toObject();
+            const QJsonObject item = cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
+            if (!item.isEmpty()) {
+                TrackItem t = trackFromResponsiveListItem(item, albumFallback, trackArtistFallback);
+                applyDetailAlbumArt(t);
+                if (!t.setVideoId.isEmpty()) {
+                    detail.isEditable = true;
+                }
+                if (t.isValid()) {
+                    detail.tracks.append(std::move(t));
+                }
+            } else if (detail.continuation.isEmpty()) {
+                const QString tok = extractContItemToken(cObj);
+                if (!tok.isEmpty()) {
+                    detail.continuation = tok;
+                }
+            }
+        }
+    }
+
+    if (browseId == QStringLiteral("LM")
         || browseId == QStringLiteral("VLLM")) {
         for (auto &t : detail.tracks) {
             if (t.likeStatus == QStringLiteral("INDIFFERENT") || t.likeStatus.isEmpty()) {

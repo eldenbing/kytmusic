@@ -586,10 +586,10 @@ void AppController::loadLibraryTab(int tabIndex)
         return;
     }
 
-    QString browseId = QStringLiteral("FEmusic_liked_videos");
+    QString browseId = QStringLiteral("VLLM");
     switch (tabIndex) {
     case 0:
-        browseId = QStringLiteral("FEmusic_liked_videos");
+        browseId = QStringLiteral("VLLM");
         break;
     case 1:
         browseId = QStringLiteral("FEmusic_liked_playlists");
@@ -2014,7 +2014,7 @@ void AppController::playSmartDiscoveryTrack()
         m_discoverStatus = QStringLiteral("Scanning your Liked Songs & taste profile…");
         emit discoverStateChanged();
         const QPointer<AppController> self(this);
-        m_ytm->fetchBrowse(QStringLiteral("FEmusic_liked_videos"), QString(), QString(),
+        m_ytm->fetchBrowse(QStringLiteral("VLLM"), QString(), QString(),
                            [self, reqId](const BrowseDetailData &data, const QString &) {
                                if (!self || reqId != self->m_discoverReqId) {
                                    return;
