@@ -29,10 +29,13 @@
 #include <KLocalizedString>
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QEvent>
 #include <QIcon>
+#include <QMouseEvent>
 #include <QPixmapCache>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <clocale>
@@ -49,6 +52,65 @@
 #include <QDBusConnection>
 #include <memory>
 #endif
+
+namespace {
+
+class TextInputFocusDismissFilter final : public QObject
+{
+public:
+    explicit TextInputFocusDismissFilter(QQuickWindow *window)
+        : QObject(window)
+        , m_window(window)
+    {
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_window && event->type() == QEvent::MouseButtonPress) {
+            QQuickItem *focused = m_window ? m_window->activeFocusItem() : nullptr;
+            if (focused && (focused->inherits("QQuickTextInput") || focused->inherits("QQuickTextEdit"))) {
+                const QPointF scenePos = static_cast<QMouseEvent *>(event)->scenePosition();
+                QQuickItem *boundsItem = focused;
+                if (QQuickItem *parent = focused->parentItem()) {
+                    if (parent->inherits("QQuickTextField") || parent->inherits("QQuickTextArea")) {
+                        boundsItem = parent;
+                    }
+                }
+                if (!boundsItem->contains(boundsItem->mapFromScene(scenePos))) {
+                    bool clickedOpenPopup = false;
+                    if (QQuickItem *contentRoot = m_window->contentItem()) {
+                        const auto overlayChildren = contentRoot->childItems();
+                        for (QQuickItem *child : overlayChildren) {
+                            if (child && child->inherits("QQuickOverlay")) {
+                                const auto popupItems = child->childItems();
+                                for (QQuickItem *popupItem : popupItems) {
+                                    if (popupItem && popupItem->isVisible()
+                                        && popupItem->width() > 0 && popupItem->height() > 0
+                                        && popupItem->contains(popupItem->mapFromScene(scenePos))
+                                        && !popupItem->isAncestorOf(focused)) {
+                                        clickedOpenPopup = true;
+                                        break;
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    if (!clickedOpenPopup) {
+                        focused->setFocus(false);
+                    }
+                }
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QQuickWindow *m_window = nullptr;
+};
+
+} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -251,6 +313,9 @@ int main(int argc, char *argv[])
     }
 
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    if (mainWindow) {
+        mainWindow->installEventFilter(new TextInputFocusDismissFilter(mainWindow));
+    }
 
     desktop->setWindowActiveProvider([mainWindow]() {
         return mainWindow && mainWindow->isVisible() && mainWindow->isActive();

@@ -54,6 +54,16 @@ Kirigami.ScrollablePage {
         }
     }
 
+    function closeSuggestionsIfOpen() {
+        if (suggestionsPopup.opened || root.suggestionsOpen) {
+            root.suggestionsOpen = false
+            root.highlightedSuggestionIndex = -1
+            suggestionsPopup.close()
+            return true
+        }
+        return false
+    }
+
     function submitSearch(q, params) {
         const clean = (q || "").trim()
         suggestDebounce.stop()
@@ -72,6 +82,7 @@ Kirigami.ScrollablePage {
         root.suppressNextSuggest = true
         searchField.text = clean
         root.suppressNextSuggest = false
+        searchField.focus = false
         if (root.flickable) {
             root.flickable.contentY = 0
         }
@@ -119,7 +130,9 @@ Kirigami.ScrollablePage {
                 root.restoringScroll = false
             })
         }
-        Qt.callLater(function() { root.focusSearchInput(false) })
+        if ((appController.lastSearchQuery || "").length === 0) {
+            Qt.callLater(function() { root.focusSearchInput(false) })
+        }
     }
 
     Component.onDestruction: {
@@ -231,10 +244,10 @@ Kirigami.ScrollablePage {
                     }
                 }
                 Keys.onEscapePressed: function(event) {
-                    if (suggestionsPopup.opened) {
-                        root.suggestionsOpen = false
-                        root.highlightedSuggestionIndex = -1
-                        suggestionsPopup.close()
+                    if (root.closeSuggestionsIfOpen()) {
+                        event.accepted = true
+                    } else {
+                        searchField.focus = false
                         event.accepted = true
                     }
                 }

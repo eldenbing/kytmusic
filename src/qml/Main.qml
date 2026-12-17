@@ -355,7 +355,14 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    function clearTextInputFocus() {
+        if (root.textInputFocused && root.activeFocusItem) {
+            root.activeFocusItem.focus = false
+        }
+    }
+
     function enterCouchMode() {
+        root.clearTextInputFocus()
         if (root.couchMode) {
             return
         }
@@ -458,6 +465,7 @@ Kirigami.ApplicationWindow {
     }
 
     function navigateToSection(index) {
+        root.clearTextInputFocus()
         if (root.couchMode) {
             root.exitCouchMode()
         }
@@ -520,6 +528,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openBrowseDetail(browseId, params) {
+        root.clearTextInputFocus()
         if (root.couchMode) {
             root.exitCouchMode()
         }
@@ -1237,11 +1246,17 @@ Kirigami.ApplicationWindow {
             nowPlayingOpen: root.nowPlayingOpen
             sidePanelOpen: nowPlayingSheet.sidePanelOpen
             activeNowPlayingTab: nowPlayingSheet.activeTab
-            onToggleNowPlaying: root.nowPlayingOpen = !root.nowPlayingOpen
+            onToggleNowPlaying: {
+                if (!root.nowPlayingOpen) {
+                    root.clearTextInputFocus()
+                }
+                root.nowPlayingOpen = !root.nowPlayingOpen
+            }
             onOpenNowPlayingTab: function(idx) {
                 if (root.nowPlayingOpen && nowPlayingSheet.sidePanelOpen && nowPlayingSheet.activeTab === idx) {
                     nowPlayingSheet.sidePanelOpen = false
                 } else {
+                    root.clearTextInputFocus()
                     nowPlayingSheet.activeTab = idx
                     nowPlayingSheet.sidePanelOpen = true
                     root.nowPlayingOpen = true
@@ -1365,12 +1380,20 @@ Kirigami.ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         context: Qt.WindowShortcut
-        enabled: (root.nowPlayingOpen || root.couchMode)
+        enabled: (root.textInputFocused || root.nowPlayingOpen || root.couchMode)
                  && !root.miniPlayerMode
                  && !root.modalDialogOpen
         onActivated: {
-            if (nowPlayingSheet.lyricsSearchOpen) {
+            if (root.nowPlayingOpen && nowPlayingSheet.lyricsSearchOpen) {
+                root.clearTextInputFocus()
                 nowPlayingSheet.lyricsSearchOpen = false
+            } else if (root.textInputFocused) {
+                if (pageStack.currentItem
+                        && typeof pageStack.currentItem.closeSuggestionsIfOpen === "function"
+                        && pageStack.currentItem.closeSuggestionsIfOpen()) {
+                    return
+                }
+                root.clearTextInputFocus()
             } else if (nowPlayingSheet.lyricsPickerOpen) {
                 nowPlayingSheet.lyricsPickerOpen = false
             } else if (root.couchMode) {
