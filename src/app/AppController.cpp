@@ -51,6 +51,7 @@ AppController::AppController(AuthManager *auth,
     , m_playback(playback)
     , m_homeModel(new ShelfListModel(this))
     , m_searchTracksModel(new TrackListModel(this))
+    , m_searchVideosModel(new TrackListModel(this))
     , m_searchShelvesModel(new ShelfListModel(this))
     , m_libraryTracksModel(new TrackListModel(this))
     , m_libraryShelvesModel(new ShelfListModel(this))
@@ -113,6 +114,7 @@ AppController::AppController(AuthManager *auth,
     });
     connect(m_playback, &PlaybackController::trackRatingUpdated, this, [this](const QString &videoId, const QString &rating) {
         m_searchTracksModel->updateLikeStatus(videoId, rating);
+        m_searchVideosModel->updateLikeStatus(videoId, rating);
         m_libraryTracksModel->updateLikeStatus(videoId, rating);
         m_detailTracksModel->updateLikeStatus(videoId, rating);
         m_discoverHistoryModel->updateLikeStatus(videoId, rating);
@@ -289,23 +291,41 @@ void AppController::clearSearchSuggestions()
 
 void AppController::applySearchResults(const SearchResultsData &data)
 {
-    m_searchFilters.clear();
-    for (const auto &f : data.filters) {
-        if (f.label.trimmed().compare(QStringLiteral("Videos"), Qt::CaseInsensitive) == 0) {
-            continue;
+    if (!data.filters.isEmpty()) {
+        m_searchFilters.clear();
+        for (const auto &f : data.filters) {
+            QVariantMap m = f.toVariantMap();
+            if (!m_lastSearchParams.isEmpty()) {
+                m.insert(QStringLiteral("isSelected"), f.params == m_lastSearchParams);
+            }
+            m_searchFilters.append(std::move(m));
         }
-        m_searchFilters.append(f.toVariantMap());
+    } else if (!m_lastSearchParams.isEmpty() && !m_searchFilters.isEmpty()) {
+        QVariantList updatedFilters;
+        updatedFilters.reserve(m_searchFilters.size());
+        for (const QVariant &v : std::as_const(m_searchFilters)) {
+            QVariantMap m = v.toMap();
+            m.insert(QStringLiteral("isSelected"), m.value(QStringLiteral("params")).toString() == m_lastSearchParams);
+            updatedFilters.append(std::move(m));
+        }
+        m_searchFilters = std::move(updatedFilters);
     }
+
     m_hasSearchTopResult = data.hasTopResult;
     m_searchTopResult = data.topResult.toVariantMap();
     if (data.hasTopResult) {
-        m_searchTopResult.insert(QStringLiteral("imageSource"), artworkUrlFor(data.topResult.thumbnailUrl));
+        m_searchTopResult.insert(QStringLiteral("imageSource"), highResArtworkUrlFor(data.topResult.thumbnailUrl));
     }
+
     QList<TrackItem> tracks = data.tracks;
+    QList<TrackItem> videoTracks = data.videoTracks;
     QList<HomeShelf> shelves = data.shelves;
     applyCachedArtworkOverrides(tracks);
+    applyCachedArtworkOverrides(videoTracks);
     applyCachedArtworkOverrides(shelves);
+
     m_searchTracksModel->setTracks(tracks);
+    m_searchVideosModel->setTracks(videoTracks);
     m_searchShelvesModel->setShelves(shelves);
     m_searchContinuation = data.continuation;
     enqueueVideoArtworkEnrichment(tracks, m_artworkEnrichGen);
@@ -349,10 +369,13 @@ void AppController::performSearch(const QString &query, const QString &params)
             updatedFilters.append(std::move(m));
         }
         m_searchFilters = std::move(updatedFilters);
+    } else if (!sameQuery) {
+        m_searchFilters.clear();
     }
     m_hasSearchTopResult = false;
     m_searchTopResult.clear();
     m_searchTracksModel->clear();
+    m_searchVideosModel->clear();
     m_searchShelvesModel->clear();
     m_searchLoading = true;
     emit searchStateChanged();
@@ -397,13 +420,44 @@ void AppController::loadMoreSearch()
                       m_searchLoading = false;
                       if (err.isEmpty()) {
                           QList<TrackItem> tracks = data.tracks;
+                          QList<TrackItem> videoTracks = data.videoTracks;
                           QList<HomeShelf> shelves = data.shelves;
                           applyCachedArtworkOverrides(tracks);
+                          applyCachedArtworkOverrides(videoTracks);
                           applyCachedArtworkOverrides(shelves);
-                          m_searchTracksModel->appendTracks(tracks);
-                          m_searchShelvesModel->appendShelves(shelves);
+
+                          auto filterNewTracks = [](TrackListModel *model, const QList<TrackItem> &incoming) {
+                              QSet<QString> seen;
+                              for (const auto &existing : model->tracks()) {
+                                  if (!existing.videoId.isEmpty()) {
+                                      seen.insert(existing.videoId);
+                                  }
+                              }
+                              QList<TrackItem> unique;
+                              for (const auto &t : incoming) {
+                                  if (!t.videoId.isEmpty() && seen.contains(t.videoId)) {
+                                      continue;
+                                  }
+                                  if (!t.videoId.isEmpty()) {
+                                      seen.insert(t.videoId);
+                                  }
+                                  unique.append(t);
+                              }
+                              return unique;
+                          };
+
+                          const QList<TrackItem> newTracks = filterNewTracks(m_searchTracksModel, tracks);
+                          const QList<TrackItem> newVideos = filterNewTracks(m_searchVideosModel, videoTracks);
+                          m_searchTracksModel->appendTracks(newTracks);
+                          m_searchVideosModel->appendTracks(newVideos);
+
+                          if (m_searchShelvesModel->rowCount() == 1 && shelves.size() == 1) {
+                              m_searchShelvesModel->appendItemsToShelf(0, shelves.first().items);
+                          } else {
+                              m_searchShelvesModel->appendShelves(shelves);
+                          }
                           m_searchContinuation = data.continuation;
-                          enqueueVideoArtworkEnrichment(tracks, m_artworkEnrichGen);
+                          enqueueVideoArtworkEnrichment(newTracks, m_artworkEnrichGen);
                           enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
                       } else {
                           m_searchContinuation.clear();
@@ -412,12 +466,43 @@ void AppController::loadMoreSearch()
                   });
 }
 
+void AppController::clearSearchResults()
+{
+    ++m_searchReqId;
+    m_searchLoading = false;
+    m_lastSearchQuery.clear();
+    m_lastSearchParams.clear();
+    m_searchContinuation.clear();
+    m_searchError.clear();
+    m_searchFilters.clear();
+    m_hasSearchTopResult = false;
+    m_searchTopResult.clear();
+    m_searchTracksModel->clear();
+    m_searchVideosModel->clear();
+    m_searchShelvesModel->clear();
+    clearSearchSuggestions();
+    emit searchStateChanged();
+}
+
+void AppController::removeSearchHistoryItem(const QString &query)
+{
+    if (m_db) {
+        m_db->removeSearchQuery(query);
+        emit searchHistoryChanged();
+    }
+}
+
 void AppController::clearSearchHistory()
 {
     if (m_db) {
         m_db->clearSearchHistory();
         emit searchHistoryChanged();
     }
+}
+
+QString AppController::songsSearchParams() const
+{
+    return InnertubeClient::songsSearchParams();
 }
 
 void AppController::loadLibraryTab(int tabIndex)
@@ -1123,6 +1208,7 @@ void AppController::rateTrack(const QString &videoId, const QString &rating)
 {
     m_playback->setTrackRating(videoId, rating);
     m_searchTracksModel->updateLikeStatus(videoId, rating);
+    m_searchVideosModel->updateLikeStatus(videoId, rating);
     m_libraryTracksModel->updateLikeStatus(videoId, rating);
     m_detailTracksModel->updateLikeStatus(videoId, rating);
     m_discoverHistoryModel->updateLikeStatus(videoId, rating);
@@ -1345,6 +1431,7 @@ void AppController::applyResolvedArtworkToModels(const QString &videoId, const T
         return;
     }
     m_searchTracksModel->updateTrackArtwork(videoId, upgraded);
+    m_searchVideosModel->updateTrackArtwork(videoId, upgraded);
     m_libraryTracksModel->updateTrackArtwork(videoId, upgraded);
     m_detailTracksModel->updateTrackArtwork(videoId, upgraded);
     m_discoverHistoryModel->updateTrackArtwork(videoId, upgraded);

@@ -1124,16 +1124,117 @@ HomePageData InnertubeParser::parseHome(const QJsonObject &root)
     return page;
 }
 
+bool isVideosShelfTitle(const QString &title)
+{
+    const QString low = title.trimmed().toLower();
+    return low == QStringLiteral("videos") || low == QStringLiteral("music videos");
+}
+
+int shelfCategoryPriority(const HomeShelf &shelf)
+{
+    const QString low = shelf.title.trimmed().toLower();
+    if (low.contains(QStringLiteral("album")) || low.contains(QStringLiteral("single"))
+        || low == QStringLiteral("ep") || low == QStringLiteral("eps")) {
+        return 0;
+    }
+    if (low.contains(QStringLiteral("artist"))) {
+        return 1;
+    }
+    if (low.contains(QStringLiteral("playlist"))) {
+        return 2;
+    }
+    int albums = 0;
+    int artists = 0;
+    int playlists = 0;
+    for (const auto &it : shelf.items) {
+        if (it.kind == ShelfItem::Kind::Album) {
+            ++albums;
+        } else if (it.kind == ShelfItem::Kind::Artist) {
+            ++artists;
+        } else if (it.kind == ShelfItem::Kind::Playlist) {
+            ++playlists;
+        }
+    }
+    if (albums > 0 && albums >= artists && albums >= playlists) {
+        return 0;
+    }
+    if (artists > 0 && artists >= albums && artists >= playlists) {
+        return 1;
+    }
+    if (playlists > 0 && playlists >= albums && playlists >= artists) {
+        return 2;
+    }
+    return 3;
+}
+
+void routeSearchShelf(const HomeShelf &shelf, SearchResultsData &results)
+{
+    if (shelf.items.isEmpty()) {
+        return;
+    }
+    const bool videosByTitle = isVideosShelfTitle(shelf.title);
+    bool allVideos = true;
+    for (const auto &item : shelf.items) {
+        if (!item.isVideo) {
+            allVideos = false;
+            break;
+        }
+    }
+    const bool treatAsVideos = videosByTitle
+                               || (shelf.isTrackShelf && allVideos
+                                   && shelf.title.trimmed().compare(QStringLiteral("Songs"), Qt::CaseInsensitive) != 0);
+    if (treatAsVideos) {
+        QSet<QString> seenIds;
+        for (const auto &existing : std::as_const(results.videoTracks)) {
+            if (!existing.videoId.isEmpty()) {
+                seenIds.insert(existing.videoId);
+            }
+        }
+        for (const auto &item : shelf.items) {
+            TrackItem t = item.toTrackItem();
+            t.isVideo = true;
+            if (!t.videoId.isEmpty()) {
+                if (seenIds.contains(t.videoId)) {
+                    continue;
+                }
+                seenIds.insert(t.videoId);
+            }
+            if (t.isValid()) {
+                results.videoTracks.append(std::move(t));
+            }
+        }
+        return;
+    }
+    if (shelf.isTrackShelf) {
+        for (const auto &item : shelf.items) {
+            TrackItem t = item.toTrackItem();
+            if (t.isValid()) {
+                results.tracks.append(std::move(t));
+            }
+        }
+        return;
+    }
+    results.shelves.append(shelf);
+}
+
 SearchResultsData InnertubeParser::parseSearch(const QJsonObject &root)
 {
     SearchResultsData results;
     QJsonObject sectionList;
 
     if (root.contains(QStringLiteral("continuationContents"))) {
-        sectionList = root.value(QStringLiteral("continuationContents"))
-                          .toObject()
-                          .value(QStringLiteral("sectionListContinuation"))
-                          .toObject();
+        const QJsonObject cont = root.value(QStringLiteral("continuationContents")).toObject();
+        if (cont.contains(QStringLiteral("musicShelfContinuation"))) {
+            const QJsonObject shelfCont = cont.value(QStringLiteral("musicShelfContinuation")).toObject();
+            const HomeShelf shelf = parseMusicShelf(shelfCont);
+            results.continuation = extractContinuationFromArray(shelfCont.value(QStringLiteral("continuations")).toArray());
+            routeSearchShelf(shelf, results);
+            deduplicateTracksPreferExplicit(results.tracks);
+            std::stable_partition(results.tracks.begin(), results.tracks.end(),
+                                  [](const TrackItem &t) { return !t.isVideo; });
+            return results;
+        }
+        sectionList = cont.value(QStringLiteral("sectionListContinuation")).toObject();
     } else {
         const QJsonArray tabs = root.value(QStringLiteral("contents"))
                                     .toObject()
@@ -1236,18 +1337,18 @@ SearchResultsData InnertubeParser::parseSearch(const QJsonObject &root)
                 }
             }
         } else if (obj.contains(QStringLiteral("musicShelfRenderer"))) {
-            HomeShelf shelf = parseMusicShelf(obj.value(QStringLiteral("musicShelfRenderer")).toObject());
-            if (shelf.isTrackShelf && results.tracks.isEmpty()) {
-                for (const auto &item : shelf.items) {
-                    results.tracks.append(item.toTrackItem());
-                }
-            } else if (!shelf.items.isEmpty()) {
-                results.shelves.append(std::move(shelf));
+            const QJsonObject shelfObj = obj.value(QStringLiteral("musicShelfRenderer")).toObject();
+            if (results.continuation.isEmpty()) {
+                results.continuation = extractContinuationFromArray(shelfObj.value(QStringLiteral("continuations")).toArray());
             }
+            HomeShelf shelf = parseMusicShelf(shelfObj);
+            routeSearchShelf(shelf, results);
         }
     }
 
     deduplicateTracksPreferExplicit(results.tracks);
+    std::stable_partition(results.tracks.begin(), results.tracks.end(),
+                          [](const TrackItem &t) { return !t.isVideo; });
 
     if (results.hasTopResult && (!results.topResult.isExplicit || results.topResult.isVideo)) {
         const QString topTitle = normalizeEditionTitle(results.topResult.title);
@@ -1320,6 +1421,29 @@ SearchResultsData InnertubeParser::parseSearch(const QJsonObject &root)
             }
         }
     }
+
+    // Remove obvious duplicate of Top Result from the Songs list
+    if (results.hasTopResult && results.topResult.kind == ShelfItem::Kind::Track && results.tracks.size() > 1) {
+        const QString topTitle = normalizeEditionTitle(results.topResult.title);
+        const QString topArtist = primaryArtistKeyForShelfItem(results.topResult);
+        results.tracks.removeIf([&](const TrackItem &t) {
+            if (!results.topResult.videoId.isEmpty() && t.videoId == results.topResult.videoId) {
+                return true;
+            }
+            if (!topTitle.isEmpty() && !topArtist.isEmpty()
+                && normalizeEditionTitle(t.title) == topTitle
+                && primaryArtistKeyForTrack(t) == topArtist) {
+                return true;
+            }
+            return false;
+        });
+    }
+
+    // Deterministic section order: Albums -> Artists -> Playlists -> Other
+    std::stable_sort(results.shelves.begin(), results.shelves.end(),
+                     [](const HomeShelf &a, const HomeShelf &b) {
+                         return shelfCategoryPriority(a) < shelfCategoryPriority(b);
+                     });
 
     return results;
 }

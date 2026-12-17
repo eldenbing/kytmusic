@@ -138,6 +138,24 @@ private slots:
         QCOMPARE(model.tracks().at(0).videoId, QStringLiteral("v3"));
         QCOMPARE(model.tracks().at(1).videoId, QStringLiteral("v1"));
     }
+
+    void searchHistoryAddAndRemove()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+
+        CacheDatabase db(tmp.path() + QStringLiteral("/hist.db"));
+        QVERIFY(db.initialize());
+
+        db.addSearchQuery(QStringLiteral("kanye west"));
+        db.addSearchQuery(QStringLiteral("coldplay"));
+        QCOMPARE(db.recentSearchQueries().size(), 2);
+
+        db.removeSearchQuery(QStringLiteral("kanye west"));
+        const QStringList remaining = db.recentSearchQueries();
+        QCOMPARE(remaining.size(), 1);
+        QCOMPARE(remaining.first(), QStringLiteral("coldplay"));
+    }
 };
 
 QTEST_MAIN(TestDiscoveryAndPins)

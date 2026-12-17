@@ -42,6 +42,7 @@ public:
     SavedQueueState loadQueue() const;
 
     void addSearchQuery(const QString &query);
+    void removeSearchQuery(const QString &query);
     QStringList recentSearchQueries(int limit = 15) const;
     void clearSearchHistory();
 

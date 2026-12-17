@@ -123,6 +123,10 @@
       <label>Discord Application Client ID for Rich Presence</label>
       <default>463151177836658699</default>
     </entry>
+    <entry name="DefaultSearchFilter" type="String">
+      <label>Default Search filter tab (all, songs)</label>
+      <default>all</default>
+    </entry>
   </group>
   <group name="Diagnostics">
     <entry name="YtDlpPath" type="String">

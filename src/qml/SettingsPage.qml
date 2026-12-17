@@ -27,6 +27,9 @@ Kirigami.ScrollablePage {
                                                  || ytmSettings.accentMode === "custom")
                                                 ? ytmSettings.accentMode
                                                 : "dynamic"
+    readonly property string currentDefaultSearchFilter: ytmSettings.defaultSearchFilter === "songs"
+                                                         ? "songs"
+                                                         : "all"
 
     background: Rectangle { color: Theme.bgCanvas }
 
@@ -1041,6 +1044,81 @@ Kirigami.ScrollablePage {
         // Behavior Section
         SettingsCard {
             heading: i18n("Desktop & Behavior")
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Default Search Tab")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: searchFilterSegRow.implicitWidth + 6
+                    implicitHeight: Theme.px(32)
+                    radius: Theme.radiusPill
+                    color: Theme.bgElevated
+
+                    RowLayout {
+                        id: searchFilterSegRow
+                        anchors.centerIn: parent
+                        spacing: 3
+
+                        Repeater {
+                            model: [
+                                { fid: "all", label: i18n("All Results") },
+                                { fid: "songs", label: i18n("Songs Only") }
+                            ]
+                            delegate: Item {
+                                id: sfBtn
+                                required property var modelData
+                                readonly property bool selected: root.currentDefaultSearchFilter === modelData.fid
+                                implicitWidth: sfLbl.implicitWidth + Theme.px(20)
+                                implicitHeight: Theme.px(26)
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Theme.radiusPill
+                                    color: sfBtn.selected
+                                           ? Theme.accent
+                                           : (sfMouse.containsMouse ? Theme.hoverOverlayStrong : "transparent")
+                                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                }
+
+                                Controls.Label {
+                                    id: sfLbl
+                                    anchors.centerIn: parent
+                                    text: sfBtn.modelData.label
+                                    color: sfBtn.selected
+                                           ? Theme.onAccent
+                                           : (sfMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+                                    font.pixelSize: Theme.fontSm
+                                    font.weight: sfBtn.selected ? Font.DemiBold : Font.Medium
+                                }
+
+                                MouseArea {
+                                    id: sfMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        ytmSettings.defaultSearchFilter = sfBtn.modelData.fid
+                                        ytmSettings.save()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+            }
 
             Controls.CheckBox {
                 Layout.fillWidth: true

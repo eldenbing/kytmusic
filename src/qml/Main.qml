@@ -45,6 +45,7 @@ Kirigami.ApplicationWindow {
     property bool nowPlayingOpen: false
     property bool navCollapsed: false
     property int currentNavIndex: 0
+    property real savedSearchScrollY: 0
 
     readonly property bool textInputFocused: {
         const item = root.activeFocusItem
@@ -278,6 +279,10 @@ Kirigami.ApplicationWindow {
     }
 
     function navigateToSection(index) {
+        if (pageStack.currentItem && pageStack.currentItem.objectName === "searchPage"
+                && pageStack.currentItem.flickable) {
+            root.savedSearchScrollY = pageStack.currentItem.flickable.contentY
+        }
         nowPlayingOpen = false
         currentNavIndex = index
         const libTab = libraryTabForNavIndex(index)
@@ -312,13 +317,17 @@ Kirigami.ApplicationWindow {
         nowPlayingOpen = false
         if (currentNavIndex === 1 && pageStack.currentItem && pageStack.currentItem.objectName === "searchPage") {
             if (typeof pageStack.currentItem.focusSearchInput === "function") {
-                pageStack.currentItem.focusSearchInput()
+                pageStack.currentItem.focusSearchInput(true)
             }
             return
         }
         navigateToSection(1)
         if (pageStack.currentItem && typeof pageStack.currentItem.focusSearchInput === "function") {
-            Qt.callLater(pageStack.currentItem.focusSearchInput)
+            Qt.callLater(function() {
+                if (pageStack.currentItem && typeof pageStack.currentItem.focusSearchInput === "function") {
+                    pageStack.currentItem.focusSearchInput(true)
+                }
+            })
         }
     }
 
@@ -1152,6 +1161,8 @@ Kirigami.ApplicationWindow {
     Component {
         id: searchPageComponent
         SearchPage {
+            initialScrollY: root.savedSearchScrollY
+            onScrollYChangedByUser: function(y) { root.savedSearchScrollY = y }
             onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
             onAddTrackToPlaylist: function(t) { root.openPlaylistPicker(t) }
             onSwitchVersion: function(t) { root.openSwitchVersion(t) }

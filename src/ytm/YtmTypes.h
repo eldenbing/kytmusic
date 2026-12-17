@@ -146,6 +146,7 @@ struct SearchResultsData {
     ShelfItem topResult;
     bool hasTopResult = false;
     QList<TrackItem> tracks;
+    QList<TrackItem> videoTracks;
     QList<HomeShelf> shelves;
     QString continuation;
 };

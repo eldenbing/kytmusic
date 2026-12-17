@@ -1221,6 +1221,180 @@ private slots:
         QCOMPARE(topicCredits.entries.at(4), TrackCredit({QStringLiteral("Written by"), QStringLiteral("Kanye West, Labi Siffre")}));
         QCOMPARE(topicCredits.entries.at(5), TrackCredit({QStringLiteral("Album"), QStringLiteral("Graduation")}));
     }
+
+    void testParseSearchOrdersShelvesSeparatesVideosAndDeduplicatesTopResult()
+    {
+        auto makeBrowseShelf = [](const QString &title, const QString &itemTitle, const QString &browseId, const QString &pageType) {
+            return QJsonObject{
+                {QStringLiteral("musicShelfRenderer"),
+                 QJsonObject{
+                     {QStringLiteral("title"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), title}}}}}},
+                     {QStringLiteral("contents"),
+                      QJsonArray{QJsonObject{{QStringLiteral("musicResponsiveListItemRenderer"),
+                                              QJsonObject{{QStringLiteral("navigationEndpoint"),
+                                                           QJsonObject{{QStringLiteral("browseEndpoint"),
+                                                                        QJsonObject{
+                                                                            {QStringLiteral("browseId"), browseId},
+                                                                            {QStringLiteral("browseEndpointContextSupportedConfigs"),
+                                                                             QJsonObject{{QStringLiteral("browseEndpointContextMusicConfig"),
+                                                                                          QJsonObject{{QStringLiteral("pageType"), pageType}}}}},
+                                                                        }}}},
+                                                          {QStringLiteral("flexColumns"),
+                                                           QJsonArray{QJsonObject{{QStringLiteral("musicResponsiveListItemFlexColumnRenderer"),
+                                                                                   QJsonObject{{QStringLiteral("text"),
+                                                                                                QJsonObject{{QStringLiteral("runs"),
+                                                                                                             QJsonArray{QJsonObject{{QStringLiteral("text"), itemTitle}}}}}}}}}}}}}}}},
+                 }},
+            };
+        };
+
+        auto makeTrackItemJson = [](const QString &title, const QString &artist, const QString &videoId, const QString &mvType, bool explicitBadge) {
+            QJsonObject obj{
+                {QStringLiteral("playlistItemData"), QJsonObject{{QStringLiteral("videoId"), videoId}}},
+                {QStringLiteral("flexColumns"),
+                 QJsonArray{
+                     QJsonObject{{QStringLiteral("musicResponsiveListItemFlexColumnRenderer"),
+                                  QJsonObject{{QStringLiteral("text"),
+                                               QJsonObject{{QStringLiteral("runs"),
+                                                            QJsonArray{QJsonObject{
+                                                                {QStringLiteral("text"), title},
+                                                                {QStringLiteral("navigationEndpoint"),
+                                                                 QJsonObject{{QStringLiteral("watchEndpoint"),
+                                                                              QJsonObject{
+                                                                                  {QStringLiteral("videoId"), videoId},
+                                                                                  {QStringLiteral("watchEndpointMusicSupportedConfigs"),
+                                                                                   QJsonObject{{QStringLiteral("watchEndpointMusicConfig"),
+                                                                                                QJsonObject{{QStringLiteral("musicVideoType"), mvType}}}}},
+                                                                              }}}},
+                                                            }}}}}}}},
+                     QJsonObject{{QStringLiteral("musicResponsiveListItemFlexColumnRenderer"),
+                                  QJsonObject{{QStringLiteral("text"),
+                                               QJsonObject{{QStringLiteral("runs"),
+                                                            QJsonArray{QJsonObject{{QStringLiteral("text"), artist}}}}}}}}},
+                 }},
+            };
+            if (explicitBadge) {
+                obj.insert(QStringLiteral("badges"),
+                           QJsonArray{QJsonObject{{QStringLiteral("musicInlineBadgeRenderer"),
+                                                   QJsonObject{{QStringLiteral("icon"), QJsonObject{{QStringLiteral("iconType"), QStringLiteral("MUSIC_EXPLICIT_BADGE")}}}}}}});
+            }
+            return QJsonObject{{QStringLiteral("musicResponsiveListItemRenderer"), obj}};
+        };
+
+        const QJsonObject topCard{
+            {QStringLiteral("musicCardShelfRenderer"),
+             QJsonObject{
+                 {QStringLiteral("title"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Runaway")}}}}}},
+                 {QStringLiteral("subtitle"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Song • Kanye West")}}}}}},
+                 {QStringLiteral("onTap"),
+                  QJsonObject{{QStringLiteral("watchEndpoint"),
+                               QJsonObject{
+                                   {QStringLiteral("videoId"), QStringLiteral("vid_top")},
+                                   {QStringLiteral("watchEndpointMusicSupportedConfigs"),
+                                    QJsonObject{{QStringLiteral("watchEndpointMusicConfig"),
+                                                 QJsonObject{{QStringLiteral("musicVideoType"), QStringLiteral("MUSIC_VIDEO_TYPE_ATV")}}}}},
+                               }}}},
+                 {QStringLiteral("contents"),
+                  QJsonArray{makeTrackItemJson(QStringLiteral("Runaway"), QStringLiteral("Kanye West"), QStringLiteral("vid_top"), QStringLiteral("MUSIC_VIDEO_TYPE_ATV"), true)}},
+             }},
+        };
+
+        const QJsonObject songsShelf{
+            {QStringLiteral("musicShelfRenderer"),
+             QJsonObject{
+                 {QStringLiteral("title"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Songs")}}}}}},
+                 {QStringLiteral("continuations"),
+                  QJsonArray{QJsonObject{{QStringLiteral("nextContinuationData"),
+                                          QJsonObject{{QStringLiteral("continuation"), QStringLiteral("cont_songs_2")}}}}}},
+                 {QStringLiteral("contents"),
+                  QJsonArray{
+                      makeTrackItemJson(QStringLiteral("Runaway"), QStringLiteral("Kanye West"), QStringLiteral("vid_top"), QStringLiteral("MUSIC_VIDEO_TYPE_ATV"), true),
+                      makeTrackItemJson(QStringLiteral("POWER"), QStringLiteral("Kanye West"), QStringLiteral("vid_pwr_mv"), QStringLiteral("MUSIC_VIDEO_TYPE_OMV"), false),
+                      makeTrackItemJson(QStringLiteral("POWER"), QStringLiteral("Kanye West"), QStringLiteral("vid_pwr_song"), QStringLiteral("MUSIC_VIDEO_TYPE_ATV"), true),
+                  }},
+             }},
+        };
+
+        const QJsonObject videosShelf{
+            {QStringLiteral("musicShelfRenderer"),
+             QJsonObject{
+                 {QStringLiteral("title"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Videos")}}}}}},
+                 {QStringLiteral("contents"),
+                  QJsonArray{
+                      makeTrackItemJson(QStringLiteral("Stronger"), QStringLiteral("Kanye West"), QStringLiteral("vid_stronger_mv"), QStringLiteral("MUSIC_VIDEO_TYPE_OMV"), false),
+                  }},
+             }},
+        };
+
+        const QJsonObject root{
+            {QStringLiteral("contents"),
+             QJsonObject{{QStringLiteral("tabbedSearchResultsRenderer"),
+                          QJsonObject{{QStringLiteral("tabs"),
+                                       QJsonArray{QJsonObject{{QStringLiteral("tabRenderer"),
+                                                               QJsonObject{
+                                                                   {QStringLiteral("selected"), true},
+                                                                   {QStringLiteral("content"),
+                                                                    QJsonObject{{QStringLiteral("sectionListRenderer"),
+                                                                                 QJsonObject{{QStringLiteral("contents"),
+                                                                                              QJsonArray{
+                                                                                                  topCard,
+                                                                                                  makeBrowseShelf(QStringLiteral("Community playlists"), QStringLiteral("Ye Essentials"), QStringLiteral("VLPL_ye"), QStringLiteral("MUSIC_PAGE_TYPE_PLAYLIST")),
+                                                                                                  makeBrowseShelf(QStringLiteral("Artists"), QStringLiteral("Kanye West"), QStringLiteral("UC_ye"), QStringLiteral("MUSIC_PAGE_TYPE_ARTIST")),
+                                                                                                  songsShelf,
+                                                                                                  makeBrowseShelf(QStringLiteral("Albums"), QStringLiteral("My Beautiful Dark Twisted Fantasy"), QStringLiteral("MPREb_mbdtf"), QStringLiteral("MUSIC_PAGE_TYPE_ALBUM")),
+                                                                                                  videosShelf,
+                                                                                              }}}}}}},
+                                                               }}}}}}}},
+        };
+
+        const SearchResultsData res = InnertubeParser::parseSearch(root);
+        QVERIFY(res.hasTopResult);
+        QCOMPARE(res.topResult.videoId, QStringLiteral("vid_top"));
+        QCOMPARE(res.continuation, QStringLiteral("cont_songs_2"));
+
+        // Duplicate Top Result is removed from Songs list; explicit official audio wins for POWER
+        QCOMPARE(res.tracks.size(), 1);
+        QCOMPARE(res.tracks.first().videoId, QStringLiteral("vid_pwr_song"));
+
+        // Videos shelf is separated cleanly into videoTracks
+        QCOMPARE(res.videoTracks.size(), 1);
+        QCOMPARE(res.videoTracks.first().videoId, QStringLiteral("vid_stronger_mv"));
+        QVERIFY(res.videoTracks.first().isVideo);
+
+        // Shelves are ordered deterministically: Albums -> Artists -> Playlists
+        QCOMPARE(res.shelves.size(), 3);
+        QCOMPARE(res.shelves.at(0).title, QStringLiteral("Albums"));
+        QCOMPARE(res.shelves.at(1).title, QStringLiteral("Artists"));
+        QCOMPARE(res.shelves.at(2).title, QStringLiteral("Community playlists"));
+    }
+
+    void testParseSearchMusicShelfContinuation()
+    {
+        const QJsonObject root{
+            {QStringLiteral("continuationContents"),
+             QJsonObject{{QStringLiteral("musicShelfContinuation"),
+                          QJsonObject{
+                              {QStringLiteral("continuations"),
+                               QJsonArray{QJsonObject{{QStringLiteral("nextContinuationData"),
+                                                       QJsonObject{{QStringLiteral("continuation"), QStringLiteral("cont_page_3")}}}}}},
+                              {QStringLiteral("contents"),
+                               QJsonArray{QJsonObject{{QStringLiteral("musicResponsiveListItemRenderer"),
+                                                       QJsonObject{
+                                                           {QStringLiteral("playlistItemData"), QJsonObject{{QStringLiteral("videoId"), QStringLiteral("vid_cont_1")}}},
+                                                           {QStringLiteral("flexColumns"),
+                                                            QJsonArray{QJsonObject{{QStringLiteral("musicResponsiveListItemFlexColumnRenderer"),
+                                                                                    QJsonObject{{QStringLiteral("text"),
+                                                                                                 QJsonObject{{QStringLiteral("runs"),
+                                                                                                              QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Continuation Song")}}}}}}}}}}},
+                                                       }}}}},
+                          }}}},
+        };
+
+        const SearchResultsData res = InnertubeParser::parseSearch(root);
+        QCOMPARE(res.continuation, QStringLiteral("cont_page_3"));
+        QCOMPARE(res.tracks.size(), 1);
+        QCOMPARE(res.tracks.first().videoId, QStringLiteral("vid_cont_1"));
+    }
 };
 
 QTEST_MAIN(TestInnertubeParser)

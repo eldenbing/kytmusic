@@ -30,6 +30,7 @@ public:
 
     void setShelves(const QList<HomeShelf> &shelves);
     void appendShelves(const QList<HomeShelf> &shelves);
+    void appendItemsToShelf(int shelfIndex, const QList<ShelfItem> &items);
     void clear();
     void updateItemArtwork(const QString &videoId,
                            const QString &thumbnailUrl,

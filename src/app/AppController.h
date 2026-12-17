@@ -32,6 +32,7 @@ class AppController : public QObject
     // Models
     Q_PROPERTY(KytMusic::ShelfListModel *homeModel READ homeModel CONSTANT)
     Q_PROPERTY(KytMusic::TrackListModel *searchTracksModel READ searchTracksModel CONSTANT)
+    Q_PROPERTY(KytMusic::TrackListModel *searchVideosModel READ searchVideosModel CONSTANT)
     Q_PROPERTY(KytMusic::ShelfListModel *searchShelvesModel READ searchShelvesModel CONSTANT)
     Q_PROPERTY(KytMusic::TrackListModel *libraryTracksModel READ libraryTracksModel CONSTANT)
     Q_PROPERTY(KytMusic::ShelfListModel *libraryShelvesModel READ libraryShelvesModel CONSTANT)
@@ -109,6 +110,7 @@ public:
 
     ShelfListModel *homeModel() const { return m_homeModel; }
     TrackListModel *searchTracksModel() const { return m_searchTracksModel; }
+    TrackListModel *searchVideosModel() const { return m_searchVideosModel; }
     ShelfListModel *searchShelvesModel() const { return m_searchShelvesModel; }
     TrackListModel *libraryTracksModel() const { return m_libraryTracksModel; }
     ShelfListModel *libraryShelvesModel() const { return m_libraryShelvesModel; }
@@ -170,7 +172,10 @@ public:
     Q_INVOKABLE void clearSearchSuggestions();
     Q_INVOKABLE void performSearch(const QString &query, const QString &params = QString());
     Q_INVOKABLE void loadMoreSearch();
+    Q_INVOKABLE void clearSearchResults();
+    Q_INVOKABLE void removeSearchHistoryItem(const QString &query);
     Q_INVOKABLE void clearSearchHistory();
+    Q_INVOKABLE QString songsSearchParams() const;
     Q_INVOKABLE void loadLibraryTab(int tabIndex);
     Q_INVOKABLE void loadMoreLibrary();
     Q_INVOKABLE void refreshUserPlaylists();
@@ -282,6 +287,7 @@ private:
 
     ShelfListModel *m_homeModel = nullptr;
     TrackListModel *m_searchTracksModel = nullptr;
+    TrackListModel *m_searchVideosModel = nullptr;
     ShelfListModel *m_searchShelvesModel = nullptr;
     TrackListModel *m_libraryTracksModel = nullptr;
     ShelfListModel *m_libraryShelvesModel = nullptr;

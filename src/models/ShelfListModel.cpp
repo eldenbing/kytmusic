@@ -2,6 +2,7 @@
 
 #include "ytm/InnertubeParser.h"
 
+#include <QSet>
 #include <QUrl>
 
 namespace KytMusic {
@@ -81,6 +82,43 @@ void ShelfListModel::appendShelves(const QList<HomeShelf> &shelves)
     m_shelves.append(shelves);
     endInsertRows();
     emit countChanged();
+}
+
+void ShelfListModel::appendItemsToShelf(int shelfIndex, const QList<ShelfItem> &items)
+{
+    if (shelfIndex < 0 || shelfIndex >= m_shelves.size() || items.isEmpty()) {
+        return;
+    }
+    QList<ShelfItem> &dest = m_shelves[shelfIndex].items;
+    QSet<QString> existingBrowse;
+    QSet<QString> existingVideo;
+    for (const auto &it : std::as_const(dest)) {
+        if (!it.browseId.isEmpty()) {
+            existingBrowse.insert(it.browseId);
+        }
+        if (!it.videoId.isEmpty()) {
+            existingVideo.insert(it.videoId);
+        }
+    }
+    bool added = false;
+    for (const auto &it : items) {
+        if ((!it.browseId.isEmpty() && existingBrowse.contains(it.browseId))
+            || (!it.videoId.isEmpty() && existingVideo.contains(it.videoId))) {
+            continue;
+        }
+        if (!it.browseId.isEmpty()) {
+            existingBrowse.insert(it.browseId);
+        }
+        if (!it.videoId.isEmpty()) {
+            existingVideo.insert(it.videoId);
+        }
+        dest.append(it);
+        added = true;
+    }
+    if (added) {
+        const QModelIndex idx = createIndex(shelfIndex, 0);
+        emit dataChanged(idx, idx, {ItemsRole});
+    }
 }
 
 void ShelfListModel::clear()

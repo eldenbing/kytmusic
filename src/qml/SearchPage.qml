@@ -13,11 +13,13 @@ Kirigami.ScrollablePage {
     title: i18n("Search")
     leftPadding: 0
     rightPadding: 0
-    topPadding: 16
-    bottomPadding: 24
+    topPadding: 14
+    bottomPadding: 28
 
     background: Rectangle { color: Theme.bgCanvas }
 
+    property real initialScrollY: 0
+    signal scrollYChangedByUser(real y)
     signal openBrowse(string browseId, string params)
     signal addTrackToPlaylist(var track)
     signal switchVersion(var track)
@@ -25,28 +27,56 @@ Kirigami.ScrollablePage {
     property bool suggestionsOpen: false
     property int highlightedSuggestionIndex: -1
     property bool suppressNextSuggest: false
+    property bool restoringScroll: false
 
-    function focusSearchInput() {
+    readonly property bool hasAnyResults: appController.hasSearchTopResult
+                                          || appController.searchTracksModel.count > 0
+                                          || appController.searchVideosModel.count > 0
+                                          || appController.searchShelvesModel.count > 0
+
+    readonly property bool singleFilteredShelfMode: (appController.lastSearchParams || "").length > 0
+                                                    && appController.searchShelvesModel.count === 1
+                                                    && appController.searchTracksModel.count === 0
+                                                    && appController.searchVideosModel.count === 0
+
+    function defaultParamsForNewQuery() {
+        return ytmSettings.defaultSearchFilter === "songs"
+               ? appController.songsSearchParams()
+               : ""
+    }
+
+    function focusSearchInput(selectAllText) {
         searchField.forceActiveFocus()
-        if (searchField.text.length > 0) {
+        if (selectAllText === true && searchField.text.length > 0) {
             searchField.selectAll()
+        } else {
+            searchField.cursorPosition = searchField.text.length
         }
     }
 
     function submitSearch(q, params) {
         const clean = (q || "").trim()
-        if (clean.length === 0) {
-            return
-        }
         suggestDebounce.stop()
         root.suggestionsOpen = false
         root.highlightedSuggestionIndex = -1
         suggestionsPopup.close()
         appController.clearSearchSuggestions()
+
+        if (clean.length === 0) {
+            appController.clearSearchResults()
+            root.scrollYChangedByUser(0)
+            searchField.forceActiveFocus()
+            return
+        }
+
         root.suppressNextSuggest = true
         searchField.text = clean
         root.suppressNextSuggest = false
-        appController.performSearch(clean, params || "")
+        if (root.flickable) {
+            root.flickable.contentY = 0
+        }
+        root.scrollYChangedByUser(0)
+        appController.performSearch(clean, params !== undefined ? params : root.defaultParamsForNewQuery())
     }
 
     function syncSuggestionsPopup() {
@@ -63,18 +93,44 @@ Kirigami.ScrollablePage {
         }
     }
 
+    function topResultKindLabel(kind) {
+        switch (kind) {
+        case "artist": return i18n("ARTIST")
+        case "album": return i18n("ALBUM")
+        case "playlist": return i18n("PLAYLIST")
+        case "track": return appController.searchTopResult.isVideo ? i18n("VIDEO") : i18n("SONG")
+        default: return i18n("RESULT")
+        }
+    }
+
     Component.onCompleted: {
         if ((appController.lastSearchQuery || "").length > 0) {
             root.suppressNextSuggest = true
             searchField.text = appController.lastSearchQuery
             root.suppressNextSuggest = false
         }
-        Qt.callLater(root.focusSearchInput)
+        if (root.initialScrollY > 0 && root.flickable) {
+            root.restoringScroll = true
+            Qt.callLater(function() {
+                if (root.flickable) {
+                    const maxY = Math.max(0, root.flickable.contentHeight - root.flickable.height)
+                    root.flickable.contentY = Math.min(root.initialScrollY, maxY > 0 ? maxY : root.initialScrollY)
+                }
+                root.restoringScroll = false
+            })
+        }
+        Qt.callLater(function() { root.focusSearchInput(false) })
+    }
+
+    Component.onDestruction: {
+        if (root.flickable) {
+            root.scrollYChangedByUser(root.flickable.contentY)
+        }
     }
 
     Timer {
         id: suggestDebounce
-        interval: 220
+        interval: 200
         repeat: false
         onTriggered: {
             const q = searchField.text.trim()
@@ -93,6 +149,23 @@ Kirigami.ScrollablePage {
         function onSearchSuggestionsChanged() {
             root.highlightedSuggestionIndex = -1
             root.syncSuggestionsPopup()
+        }
+    }
+
+    Connections {
+        target: root.flickable
+        ignoreUnknownSignals: true
+        function onContentYChanged() {
+            if (!root.restoringScroll && root.flickable) {
+                root.scrollYChangedByUser(root.flickable.contentY)
+            }
+            if (appController.hasMoreSearch
+                    && !appController.searchLoading
+                    && root.flickable
+                    && root.flickable.contentHeight > 0
+                    && (root.flickable.contentY + root.flickable.height >= root.flickable.contentHeight - 320)) {
+                appController.loadMoreSearch()
+            }
         }
     }
 
@@ -170,9 +243,9 @@ Kirigami.ScrollablePage {
                             && root.highlightedSuggestionIndex >= 0
                             && root.highlightedSuggestionIndex < appController.searchSuggestions.length) {
                         const chosen = appController.searchSuggestions[root.highlightedSuggestionIndex]
-                        root.submitSearch(chosen.query || text, "")
+                        root.submitSearch(chosen.query || text, root.defaultParamsForNewQuery())
                     } else {
-                        root.submitSearch(text, "")
+                        root.submitSearch(text, root.defaultParamsForNewQuery())
                     }
                 }
 
@@ -237,7 +310,7 @@ Kirigami.ScrollablePage {
                                         spacing: 10
 
                                         Kirigami.Icon {
-                                            source: "edit-find"
+                                            source: sugRow.modelData.isHistory ? "document-open-recent" : "edit-find"
                                             Layout.preferredWidth: Theme.iconSm
                                             Layout.preferredHeight: Theme.iconSm
                                             color: sugRow.activeRow ? Theme.accent : Theme.textMuted
@@ -258,7 +331,9 @@ Kirigami.ScrollablePage {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onEntered: root.highlightedSuggestionIndex = sugRow.index
-                                        onClicked: root.submitSearch(sugRow.modelData.query || sugRow.modelData.displayText || "", "")
+                                        onClicked: root.submitSearch(
+                                            sugRow.modelData.query || sugRow.modelData.displayText || "",
+                                            root.defaultParamsForNewQuery())
                                     }
                                 }
                             }
@@ -291,7 +366,7 @@ Kirigami.ScrollablePage {
                     enabled: searchField.text.trim().length > 0
                     hoverEnabled: true
                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: root.submitSearch(searchField.text, "")
+                    onClicked: root.submitSearch(searchField.text, root.defaultParamsForNewQuery())
                 }
             }
         }
@@ -300,9 +375,9 @@ Kirigami.ScrollablePage {
     ColumnLayout {
         spacing: 22
 
-        // Search Filter Chips (with explicit "All" chip)
+        // Search Filter Chips (always include explicit "All" chip)
         Flow {
-            visible: appController.searchFilters.length > 0
+            visible: (appController.lastSearchQuery || "").length > 0 && appController.searchFilters.length > 0
             Layout.fillWidth: true
             Layout.leftMargin: 28
             Layout.rightMargin: 28
@@ -339,7 +414,7 @@ Kirigami.ScrollablePage {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.submitSearch(searchField.text, "")
+                    onClicked: root.submitSearch(searchField.text.trim() || appController.lastSearchQuery, "")
                 }
             }
 
@@ -348,7 +423,8 @@ Kirigami.ScrollablePage {
                 delegate: Item {
                     id: filterChip
                     required property var modelData
-                    readonly property bool selected: modelData.isSelected === true
+                    readonly property bool selected: (modelData.params || "") === (appController.lastSearchParams || "")
+                                                     || modelData.isSelected === true
                     implicitWidth: fLbl.implicitWidth + Theme.px(26)
                     implicitHeight: Theme.px(30)
 
@@ -377,23 +453,25 @@ Kirigami.ScrollablePage {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.submitSearch(searchField.text, filterChip.selected ? "" : (modelData.params || ""))
+                        onClicked: {
+                            const activeQuery = searchField.text.trim() || appController.lastSearchQuery
+                            root.submitSearch(activeQuery, filterChip.selected ? "" : (modelData.params || ""))
+                        }
                     }
                 }
             }
         }
 
-        // Recent searches when idle
+        // Recent searches when idle (before a search or after clearing)
         ColumnLayout {
-            visible: appController.searchTracksModel.count === 0
-                     && appController.searchShelvesModel.count === 0
-                     && !appController.hasSearchTopResult
+            visible: !root.hasAnyResults
                      && !appController.searchLoading
+                     && (appController.lastSearchQuery || "").length === 0
                      && appController.searchHistory.length > 0
             Layout.fillWidth: true
             Layout.leftMargin: 28
             Layout.rightMargin: 28
-            spacing: 10
+            spacing: 12
 
             RowLayout {
                 Layout.fillWidth: true
@@ -438,9 +516,10 @@ Kirigami.ScrollablePage {
                 Repeater {
                     model: appController.searchHistory
                     delegate: Item {
+                        id: histChip
                         required property string modelData
-                        implicitWidth: histLbl.implicitWidth + 24
-                        implicitHeight: 30
+                        implicitWidth: histRow.implicitWidth + Theme.px(16)
+                        implicitHeight: Theme.px(32)
 
                         Rectangle {
                             anchors.fill: parent
@@ -449,24 +528,77 @@ Kirigami.ScrollablePage {
                             Behavior on color { ColorAnimation { duration: Theme.durFast } }
                         }
 
-                        Controls.Label {
-                            id: histLbl
-                            anchors.centerIn: parent
-                            text: modelData
-                            color: histMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
-                            font.pixelSize: Theme.fontSm
-                        }
-
                         MouseArea {
                             id: histMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.submitSearch(modelData, "")
+                            onClicked: root.submitSearch(histChip.modelData, root.defaultParamsForNewQuery())
+                        }
+
+                        RowLayout {
+                            id: histRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Kirigami.Icon {
+                                source: "document-open-recent"
+                                Layout.preferredWidth: Theme.px(13)
+                                Layout.preferredHeight: Theme.px(13)
+                                color: Theme.textMuted
+                            }
+
+                            Controls.Label {
+                                text: histChip.modelData
+                                color: histMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                font.pixelSize: Theme.fontSm
+                            }
+
+                            Item {
+                                implicitWidth: Theme.px(18)
+                                implicitHeight: Theme.px(18)
+                                z: 2
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: width / 2
+                                    color: removeHistMouse.containsMouse ? Theme.hoverOverlayStrong : "transparent"
+                                }
+
+                                Kirigami.Icon {
+                                    anchors.centerIn: parent
+                                    width: Theme.px(11)
+                                    height: Theme.px(11)
+                                    source: "tab-close"
+                                    color: removeHistMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                                }
+
+                                MouseArea {
+                                    id: removeHistMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: appController.removeSearchHistoryItem(histChip.modelData)
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+
+        // Idle hint when history is empty
+        Kirigami.PlaceholderMessage {
+            Layout.fillWidth: true
+            Layout.margins: 42
+            visible: !root.hasAnyResults
+                     && !appController.searchLoading
+                     && (appController.lastSearchQuery || "").length === 0
+                     && appController.searchHistory.length === 0
+                     && appController.searchError.length === 0
+            icon.name: "edit-find"
+            text: i18n("Search YouTube Music")
+            explanation: i18n("Press Ctrl+K anytime to jump here and search songs, albums, artists, or playlists.")
         }
 
         Kirigami.InlineMessage {
@@ -476,15 +608,32 @@ Kirigami.ScrollablePage {
             type: Kirigami.MessageType.Error
             visible: appController.searchError.length > 0
             text: appController.searchError
+            actions: [
+                Kirigami.Action {
+                    text: i18n("Retry")
+                    icon.name: "view-refresh"
+                    onTriggered: root.submitSearch(appController.lastSearchQuery || searchField.text, appController.lastSearchParams)
+                }
+            ]
+        }
+
+        // Empty Search Results State
+        Kirigami.PlaceholderMessage {
+            Layout.fillWidth: true
+            Layout.margins: 42
+            visible: !root.hasAnyResults
+                     && !appController.searchLoading
+                     && appController.searchError.length === 0
+                     && (appController.lastSearchQuery || "").length > 0
+            icon.name: "edit-none"
+            text: i18n("No results found for \"%1\"", appController.lastSearchQuery || "")
+            explanation: i18n("Try a different spelling or switch to All results.")
         }
 
         // Search Skeleton Loading State (lazy-instantiated only while loading)
         Loader {
             id: searchSkeletonLoader
-            active: appController.searchLoading
-                    && appController.searchTracksModel.count === 0
-                    && appController.searchShelvesModel.count === 0
-                    && !appController.hasSearchTopResult
+            active: appController.searchLoading && !root.hasAnyResults
             visible: active
             Layout.fillWidth: true
             Layout.leftMargin: 28
@@ -496,7 +645,7 @@ Kirigami.ScrollablePage {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    implicitHeight: 112
+                    implicitHeight: 120
                     radius: 16
                     color: Theme.bgSurface
                     border.width: Theme.isOled ? 1 : 0
@@ -504,22 +653,22 @@ Kirigami.ScrollablePage {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.margins: 14
+                        anchors.margins: 16
                         spacing: 16
-                        SkeletonBlock { Layout.preferredWidth: 84; Layout.preferredHeight: 84; radius: Theme.radiusCard }
+                        SkeletonBlock { Layout.preferredWidth: 88; Layout.preferredHeight: 88; radius: Theme.radiusCard }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 8
-                            SkeletonBlock { Layout.preferredWidth: 80; Layout.preferredHeight: 11 }
-                            SkeletonBlock { Layout.preferredWidth: 220; Layout.preferredHeight: 20 }
-                            SkeletonBlock { Layout.preferredWidth: 150; Layout.preferredHeight: 13 }
+                            SkeletonBlock { Layout.preferredWidth: 110; Layout.preferredHeight: 12 }
+                            SkeletonBlock { Layout.preferredWidth: 230; Layout.preferredHeight: 22 }
+                            SkeletonBlock { Layout.preferredWidth: 160; Layout.preferredHeight: 13 }
                         }
-                        SkeletonBlock { Layout.preferredWidth: 92; Layout.preferredHeight: 34; radius: Theme.radiusPill }
+                        SkeletonBlock { Layout.preferredWidth: 96; Layout.preferredHeight: 36; radius: Theme.radiusPill }
                     }
                 }
 
                 Repeater {
-                    model: 5
+                    model: 6
                     delegate: RowLayout {
                         Layout.fillWidth: true
                         spacing: 12
@@ -544,7 +693,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             Layout.leftMargin: 28
             Layout.rightMargin: 28
-            implicitHeight: Theme.px(122)
+            implicitHeight: Math.max(Theme.px(128), topResultRow.implicitHeight + 32)
             radius: 16
             color: topResultMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
             border.width: Theme.isOled ? 1 : 0
@@ -561,15 +710,16 @@ Kirigami.ScrollablePage {
             }
 
             RowLayout {
+                id: topResultRow
                 anchors.fill: parent
                 anchors.margins: 16
                 spacing: 18
 
                 Kirigami.ShadowedRectangle {
-                    Layout.preferredWidth: Theme.px(88)
-                    Layout.preferredHeight: Theme.px(88)
-                    Layout.minimumWidth: Theme.px(88)
-                    Layout.minimumHeight: Theme.px(88)
+                    Layout.preferredWidth: Theme.px(96)
+                    Layout.preferredHeight: Theme.px(96)
+                    Layout.minimumWidth: Theme.px(96)
+                    Layout.minimumHeight: Theme.px(96)
                     Layout.alignment: Qt.AlignVCenter
                     radius: appController.searchTopResult.kind === "artist" ? width / 2 : Theme.radiusCard
                     color: Theme.bgElevated
@@ -580,30 +730,51 @@ Kirigami.ScrollablePage {
                     RoundedImage {
                         anchors.fill: parent
                         radius: appController.searchTopResult.kind === "artist" ? width / 2 : Theme.radiusCard
-                        maxDecodeSize: 192
+                        maxDecodeSize: 256
                         source: appController.searchTopResult.imageSource || ""
                         fallbackIcon: appController.searchTopResult.kind === "artist" ? "view-media-artist" : "media-optical"
-                        fallbackIconSize: Theme.px(28)
+                        fallbackIconSize: Theme.px(30)
                     }
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 4
+                    Layout.minimumWidth: 0
+                    spacing: 5
 
-                    Rectangle {
-                        radius: Theme.radiusPill
-                        color: Theme.accentSubtle
-                        implicitWidth: topLbl.implicitWidth + 14
-                        implicitHeight: 20
-                        Controls.Label {
-                            id: topLbl
-                            anchors.centerIn: parent
-                            text: i18n("TOP RESULT")
-                            color: Theme.accent
-                            font.pixelSize: 10
-                            font.weight: Font.Bold
-                            font.letterSpacing: 0.6
+                    RowLayout {
+                        spacing: 6
+
+                        Rectangle {
+                            radius: Theme.radiusPill
+                            color: Theme.accentSubtle
+                            implicitWidth: topLbl.implicitWidth + 14
+                            implicitHeight: Theme.px(20)
+                            Controls.Label {
+                                id: topLbl
+                                anchors.centerIn: parent
+                                text: i18n("TOP RESULT")
+                                color: Theme.accent
+                                font.pixelSize: Theme.px(10)
+                                font.weight: Font.Bold
+                                font.letterSpacing: 0.6
+                            }
+                        }
+
+                        Rectangle {
+                            radius: Theme.radiusPill
+                            color: Theme.glassElevated
+                            implicitWidth: kindLbl.implicitWidth + 12
+                            implicitHeight: Theme.px(20)
+                            Controls.Label {
+                                id: kindLbl
+                                anchors.centerIn: parent
+                                text: root.topResultKindLabel(appController.searchTopResult.kind || "")
+                                color: Theme.textSecondary
+                                font.pixelSize: Theme.px(10)
+                                font.weight: Font.DemiBold
+                                font.letterSpacing: 0.4
+                            }
                         }
                     }
 
@@ -648,42 +819,213 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                Rectangle {
-                    implicitWidth: topActionRow.implicitWidth + 24
-                    implicitHeight: 36
-                    radius: Theme.radiusPill
-                    color: topPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
+                // Quick actions for Top Result
+                RowLayout {
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 8
 
-                    RowLayout {
-                        id: topActionRow
-                        anchors.centerIn: parent
-                        spacing: 6
-                        Kirigami.Icon {
-                            source: "media-playback-start"
-                            Layout.preferredWidth: 16
-                            Layout.preferredHeight: 16
-                            color: Theme.onAccent
+                    Rectangle {
+                        implicitWidth: topActionRow.implicitWidth + Theme.px(24)
+                        implicitHeight: Theme.px(36)
+                        radius: Theme.radiusPill
+                        color: topPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
+
+                        RowLayout {
+                            id: topActionRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Kirigami.Icon {
+                                source: "media-playback-start"
+                                Layout.preferredWidth: Theme.iconMd
+                                Layout.preferredHeight: Theme.iconMd
+                                color: Theme.onAccent
+                            }
+                            Controls.Label {
+                                text: appController.searchTopResult.kind === "track" ? i18n("Play") : i18n("Open")
+                                color: Theme.onAccent
+                                font.pixelSize: Theme.fontBody
+                                font.weight: Font.DemiBold
+                            }
                         }
-                        Controls.Label {
-                            text: appController.searchTopResult.kind === "track" ? i18n("Play") : i18n("Open")
-                            color: Theme.onAccent
-                            font.pixelSize: Theme.fontBody
-                            font.weight: Font.DemiBold
+
+                        MouseArea {
+                            id: topPlayMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: appController.playShelfItem(appController.searchTopResult)
                         }
                     }
 
-                    MouseArea {
-                        id: topPlayMouse
-                        anchors.fill: parent
+                    Rectangle {
+                        visible: appController.searchTopResult.kind === "track"
+                                 && (appController.searchTopResult.videoId || "").length > 0
+                        implicitWidth: topRadioRow.implicitWidth + Theme.px(20)
+                        implicitHeight: Theme.px(36)
+                        radius: Theme.radiusPill
+                        color: topRadioMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface
+
+                        RowLayout {
+                            id: topRadioRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Kirigami.Icon {
+                                source: "media-optical"
+                                Layout.preferredWidth: Theme.iconMd
+                                Layout.preferredHeight: Theme.iconMd
+                                color: Theme.textPrimary
+                            }
+                            Controls.Label {
+                                text: i18n("Radio")
+                                color: Theme.textPrimary
+                                font.pixelSize: Theme.fontBody
+                                font.weight: Font.Medium
+                            }
+                        }
+
+                        MouseArea {
+                            id: topRadioMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: playbackController.startRadio(
+                                           appController.searchTopResult.videoId || "",
+                                           appController.searchTopResult.playlistId || "")
+                        }
+                    }
+
+                    Rectangle {
+                        id: topPinBtn
+                        readonly property bool isPlTop: appController.searchTopResult.kind === "playlist"
+                                                        || ((appController.searchTopResult.browseId || "").startsWith("VL"))
+                        readonly property bool topPinned: (appController.pinnedPlaylists.length >= 0)
+                                                          && appController.isPlaylistPinned(appController.searchTopResult.browseId || "")
+                        visible: isPlTop && !authManager.anonymousMode
+                        implicitWidth: topPinRow.implicitWidth + Theme.px(20)
+                        implicitHeight: Theme.px(36)
+                        radius: Theme.radiusPill
+                        color: topPinMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface
+
+                        RowLayout {
+                            id: topPinRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Kirigami.Icon {
+                                source: topPinBtn.topPinned ? "window-unpin" : "pin"
+                                Layout.preferredWidth: Theme.iconMd
+                                Layout.preferredHeight: Theme.iconMd
+                                color: Theme.textPrimary
+                            }
+                            Controls.Label {
+                                text: topPinBtn.topPinned ? i18n("Pinned") : i18n("Pin")
+                                color: Theme.textPrimary
+                                font.pixelSize: Theme.fontBody
+                                font.weight: Font.Medium
+                            }
+                        }
+
+                        MouseArea {
+                            id: topPinMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: appController.togglePinPlaylist(appController.searchTopResult)
+                        }
+                    }
+
+                    Controls.ToolButton {
+                        id: topMoreBtn
+                        flat: true
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: appController.playShelfItem(appController.searchTopResult)
+                        focusPolicy: Qt.NoFocus
+                        implicitWidth: Theme.px(34)
+                        implicitHeight: Theme.px(34)
+                        onClicked: {
+                            topMoreMenuLoader.active = true
+                            if (topMoreMenuLoader.item) {
+                                topMoreMenuLoader.item.popup(topMoreBtn, 0, topMoreBtn.height + 4)
+                            }
+                        }
+
+                        background: Rectangle {
+                            radius: Theme.radiusPill
+                            color: topMoreBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                        }
+
+                        contentItem: Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconMd
+                            height: Theme.iconMd
+                            source: "overflow-menu"
+                            color: topMoreBtn.hovered ? Theme.textPrimary : Theme.textSecondary
+                        }
+
+                        Controls.ToolTip.text: i18n("More options")
+                        Controls.ToolTip.visible: topMoreBtn.hovered
+                        Controls.ToolTip.delay: 400
+
+                        Loader {
+                            id: topMoreMenuLoader
+                            active: false
+                            sourceComponent: Controls.Menu {
+                                readonly property var item: appController.searchTopResult
+                                readonly property bool isTrack: item.kind === "track" && (item.videoId || "").length > 0
+
+                                Controls.MenuItem {
+                                    visible: isTrack
+                                    height: visible ? implicitHeight : 0
+                                    text: i18n("Play Next")
+                                    icon.name: "media-skip-forward"
+                                    onTriggered: appController.playNextFromMap(item)
+                                }
+                                Controls.MenuItem {
+                                    visible: isTrack
+                                    height: visible ? implicitHeight : 0
+                                    text: i18n("Add to Queue")
+                                    icon.name: "media-playlist-append"
+                                    onTriggered: appController.enqueueFromMap(item)
+                                }
+                                Controls.MenuItem {
+                                    visible: isTrack
+                                    height: visible ? implicitHeight : 0
+                                    text: i18n("Add to Playlist…")
+                                    icon.name: "list-add"
+                                    onTriggered: root.addTrackToPlaylist(item)
+                                }
+                                Controls.MenuItem {
+                                    visible: isTrack
+                                    height: visible ? implicitHeight : 0
+                                    text: i18n("Switch Version…")
+                                    icon.name: "view-refresh"
+                                    onTriggered: root.switchVersion(item)
+                                }
+                                Controls.MenuItem {
+                                    visible: !isTrack
+                                    height: visible ? implicitHeight : 0
+                                    text: i18n("Open")
+                                    icon.name: "document-open"
+                                    onTriggered: appController.playShelfItem(item)
+                                }
+                                Controls.MenuItem {
+                                    text: i18n("Copy Link")
+                                    icon.name: "edit-copy"
+                                    onTriggered: {
+                                        if (isTrack) {
+                                            appController.copyTrackLink(item.videoId || "")
+                                        } else {
+                                            appController.copyBrowseLink(item.browseId || "", item.playlistId || "")
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Categorized Track Results
+        // Songs Section (official audio tracks prioritized)
         ColumnLayout {
             visible: appController.searchTracksModel.count > 0
             Layout.fillWidth: true
@@ -731,27 +1073,151 @@ Kirigami.ScrollablePage {
             }
         }
 
-        // Categorized Shelves (Albums, Artists, Playlists)
+        // Categorized Shelves (Albums -> Artists -> Playlists -> Other)
+        // Uses clean wrapping grid when a category filter is active, or horizontal carousels in "All" mode
         Repeater {
             model: appController.searchShelvesModel
-            delegate: ShelfCarousel {
+            delegate: Item {
+                id: shelfHost
+                required property string title
+                required property string strapline
+                required property string browseId
+                required property string params
+                required property bool isTrackShelf
+                required property var items
+
                 Layout.fillWidth: true
-                onOpenBrowse: function(bId, p) { root.openBrowse(bId, p) }
-                onItemActivated: function(item) { appController.playShelfItem(item) }
-                onOpenTrackContextMenu: function(item) { appController.playNextFromMap(item) }
+                implicitHeight: root.singleFilteredShelfMode ? gridCol.implicitHeight : carousel.implicitHeight
+
+                ColumnLayout {
+                    id: gridCol
+                    visible: root.singleFilteredShelfMode
+                    width: parent.width
+                    spacing: 12
+
+                    SectionHeader {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 28
+                        Layout.rightMargin: 28
+                        title: shelfHost.title
+                        badgeText: String(shelfHost.items.length)
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 28
+                        Layout.rightMargin: 28
+                        spacing: 14
+
+                        Repeater {
+                            model: root.singleFilteredShelfMode ? shelfHost.items : []
+                            delegate: MediaCard {
+                                required property var modelData
+                                itemData: modelData
+                                onClickedItem: function(item) { appController.playShelfItem(item) }
+                            }
+                        }
+                    }
+                }
+
+                ShelfCarousel {
+                    id: carousel
+                    visible: !root.singleFilteredShelfMode
+                    width: parent.width
+                    title: shelfHost.title
+                    strapline: shelfHost.strapline
+                    browseId: shelfHost.browseId
+                    params: shelfHost.params
+                    isTrackShelf: shelfHost.isTrackShelf
+                    items: shelfHost.items
+                    onOpenBrowse: function(bId, p) { root.openBrowse(bId, p) }
+                    onItemActivated: function(item) { appController.playShelfItem(item) }
+                    onOpenTrackContextMenu: function(item) { appController.playNextFromMap(item) }
+                }
             }
         }
 
-        Controls.Button {
+        // Videos Section (clean compact audio-only track list separated below Songs/Albums/Artists)
+        ColumnLayout {
+            visible: appController.searchVideosModel.count > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 28
+            Layout.rightMargin: 28
+            spacing: 8
+
+            SectionHeader {
+                Layout.fillWidth: true
+                title: i18n("Videos")
+                badgeText: String(appController.searchVideosModel.count)
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Repeater {
+                    model: appController.searchVideosModel
+                    delegate: TrackDelegate {
+                        required property int index
+                        required property var trackMap
+
+                        Layout.fillWidth: true
+                        trackIndex: index
+                        trackData: trackMap
+                        isActiveTrack: playbackController.hasTrack
+                                       && playbackController.currentTrack.videoId === trackMap.videoId
+
+                        onPlayRequested: function(idx) { appController.playTrackModelAt(appController.searchVideosModel, idx) }
+                        onPlayNextRequested: function(t) { appController.playNextFromMap(t) }
+                        onEnqueueRequested: function(t) { appController.enqueueFromMap(t) }
+                        onStartRadioRequested: function(t) { playbackController.startRadio(t.videoId, t.playlistId || "") }
+                        onSwitchVersionRequested: function(t) { root.switchVersion(t) }
+                        onAddToPlaylistRequested: function(t) { root.addTrackToPlaylist(t) }
+                        onOpenArtistRequested: function(bId) { root.openBrowse(bId, "") }
+                        onOpenAlbumRequested: function(bId) { root.openBrowse(bId, "") }
+                        onToggleLikeRequested: function(t) {
+                            const next = t.likeStatus === "LIKE" ? "INDIFFERENT" : "LIKE"
+                            appController.rateTrack(t.videoId, next)
+                        }
+                        onCopyLinkRequested: function(vId) { appController.copyTrackLink(vId) }
+                    }
+                }
+            }
+        }
+
+        Item {
             visible: appController.hasMoreSearch && !appController.searchLoading
             Layout.alignment: Qt.AlignHCenter
-            text: i18n("Load More Results")
-            onClicked: appController.loadMoreSearch()
+            implicitWidth: loadMoreLbl.implicitWidth + Theme.px(32)
+            implicitHeight: Theme.px(36)
+
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radiusPill
+                color: loadMoreMouse.containsMouse ? Theme.glassElevated : Theme.bgSurface
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+            }
+
+            Controls.Label {
+                id: loadMoreLbl
+                anchors.centerIn: parent
+                text: i18n("Load More Results")
+                color: loadMoreMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                font.pixelSize: Theme.fontSm
+                font.weight: Font.DemiBold
+            }
+
+            MouseArea {
+                id: loadMoreMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: appController.loadMoreSearch()
+            }
         }
 
         Controls.BusyIndicator {
-            visible: appController.searchLoading
-                     && (appController.searchTracksModel.count > 0 || appController.searchShelvesModel.count > 0)
+            visible: appController.searchLoading && root.hasAnyResults
             running: visible && (!Window.window || Window.window.visible)
             Layout.alignment: Qt.AlignHCenter
         }

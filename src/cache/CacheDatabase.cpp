@@ -194,6 +194,17 @@ void CacheDatabase::addSearchQuery(const QString &query)
     q.exec();
 }
 
+void CacheDatabase::removeSearchQuery(const QString &query)
+{
+    if (!isOpen() || query.trimmed().isEmpty()) {
+        return;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral("DELETE FROM search_history WHERE query = ?"));
+    q.addBindValue(query.trimmed());
+    q.exec();
+}
+
 QStringList CacheDatabase::recentSearchQueries(int limit) const
 {
     QStringList out;
