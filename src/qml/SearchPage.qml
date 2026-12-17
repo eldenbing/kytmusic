@@ -111,6 +111,8 @@ Kirigami.ScrollablePage {
                 id: searchField
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.px(40)
+                autoAccept: false
+                focusSequences: []
                 placeholderText: i18n("Search songs, albums, artists, or playlists…")
                 onTextChanged: {
                     if (root.suppressNextSuggest) {

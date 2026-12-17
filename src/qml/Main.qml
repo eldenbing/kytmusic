@@ -51,7 +51,9 @@ Kirigami.ApplicationWindow {
         if (!item) {
             return false
         }
-        if (item instanceof TextInput || item instanceof TextEdit) {
+        if (item instanceof TextInput
+                || item instanceof TextEdit
+                || (typeof item.cursorPosition === "number" && typeof item.text === "string")) {
             return item["readOnly"] !== true
         }
         return false
