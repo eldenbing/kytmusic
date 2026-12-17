@@ -1364,6 +1364,77 @@ Kirigami.ScrollablePage {
                     Layout.preferredWidth: root.labelColWidth
                     Layout.minimumWidth: root.labelColWidth
                     Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Offline Folder")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.TextField {
+                    id: downloadsDirField
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    font.pixelSize: Theme.fontBody
+                    text: downloadManager.downloadsDirectory
+                    onEditingFinished: downloadManager.setDownloadsDirectory(text)
+                }
+
+                Controls.Button {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Apply")
+                    font.pixelSize: Theme.fontBody
+                    onClicked: downloadManager.setDownloadsDirectory(downloadsDirField.text)
+                }
+
+                Controls.Button {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Reset")
+                    font.pixelSize: Theme.fontBody
+                    onClicked: downloadManager.resetDownloadsDirectory()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Offline Tracks")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.Label {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18np("%1 track (%2)", "%1 tracks (%2)",
+                                downloadManager.downloadedCount,
+                                downloadManager.totalDownloadsSize)
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fontBody
+                }
+
+                Controls.Button {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Clear Downloads")
+                    icon.name: "edit-clear-all"
+                    font.pixelSize: Theme.fontBody
+                    enabled: downloadManager.downloadedCount > 0 || downloadManager.activeCount > 0
+                    onClicked: downloadManager.clearAllDownloads()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label {
+                    Layout.preferredWidth: root.labelColWidth
+                    Layout.minimumWidth: root.labelColWidth
+                    Layout.alignment: Qt.AlignVCenter
                     text: i18n("Local Cache")
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontBody

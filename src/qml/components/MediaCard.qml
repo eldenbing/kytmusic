@@ -12,11 +12,13 @@ Controls.ItemDelegate {
 
     readonly property bool isArtist: itemData.kind === "artist"
     readonly property bool isMood: itemData.kind === "mood"
+    readonly property bool isAlbumCard: itemData.kind === "album"
+                                        || ((itemData.browseId || "").startsWith("MPRE"))
+                                        || ((itemData.browseId || "").startsWith("OLAK"))
     readonly property bool isPlaylistCard: itemData.kind === "playlist"
                                            || ((itemData.browseId || "").startsWith("VL"))
-                                           || ((itemData.playlistId || "").length > 0
+                                           || (!isAlbumCard && (itemData.playlistId || "").length > 0
                                                && itemData.kind !== "track"
-                                               && itemData.kind !== "album"
                                                && itemData.kind !== "artist")
 
     implicitWidth: Theme.cardWidth
@@ -52,11 +54,21 @@ Controls.ItemDelegate {
                                            && appController.isPlaylistPinned(cardBrowseId.length > 0
                                                                              ? cardBrowseId
                                                                              : (cardPlaylistId.length > 0 ? ("VL" + cardPlaylistId) : ""))
+            readonly property bool albumSaved: (appController.savedAlbumsRevision >= 0)
+                                               && appController.isAlbumSaved(cardBrowseId)
 
             Controls.MenuItem {
                 text: root.itemData.kind === "track" ? i18n("Play") : i18n("Open")
                 icon.name: root.itemData.kind === "track" ? "media-playback-start" : "document-open"
                 onTriggered: root.clickedItem(root.itemData)
+            }
+
+            Controls.MenuItem {
+                visible: root.isAlbumCard && !authManager.anonymousMode
+                height: visible ? implicitHeight : 0
+                text: albumSaved ? i18n("Remove from Albums") : i18n("Save to Albums")
+                icon.name: albumSaved ? "bookmark-remove" : "bookmark-new"
+                onTriggered: appController.toggleSaveAlbum(root.itemData)
             }
 
             Controls.MenuItem {

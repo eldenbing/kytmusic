@@ -113,4 +113,21 @@ QList<TrackItem> filterUnheardCandidates(const QList<TrackItem> &candidates,
     return fresh;
 }
 
+bool playlistContainsTrack(const QList<TrackItem> &playlistTracks, const TrackItem &candidate)
+{
+    if (!candidate.isValid() || playlistTracks.isEmpty()) {
+        return false;
+    }
+    const QString candidateKey = normalizedTrackKey(candidate);
+    for (const auto &t : playlistTracks) {
+        if (!t.videoId.isEmpty() && t.videoId == candidate.videoId) {
+            return true;
+        }
+        if (!candidateKey.isEmpty() && normalizedTrackKey(t) == candidateKey) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace KytMusic::DiscoveryHelper

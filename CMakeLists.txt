@@ -86,6 +86,8 @@ add_library(kytmusic_core STATIC
     src/cache/ArtworkCache.h
     src/cache/CacheDatabase.cpp
     src/cache/CacheDatabase.h
+    src/cache/DownloadManager.cpp
+    src/cache/DownloadManager.h
     src/desktop/DesktopIntegration.cpp
     src/desktop/DesktopIntegration.h
     src/desktop/DiscordRpcController.cpp

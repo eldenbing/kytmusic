@@ -25,6 +25,8 @@ QList<TrackItem> filterUnheardCandidates(const QList<TrackItem> &candidates,
                                          const QSet<QString> &knownVideoIds,
                                          const QSet<QString> &knownNormalizedKeys);
 
+bool playlistContainsTrack(const QList<TrackItem> &playlistTracks, const TrackItem &candidate);
+
 } // namespace DiscoveryHelper
 
 } // namespace KytMusic

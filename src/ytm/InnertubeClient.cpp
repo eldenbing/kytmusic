@@ -712,6 +712,17 @@ void InnertubeClient::rateTrack(const QString &videoId, const QString &rating, M
     });
 }
 
+void InnertubeClient::ratePlaylist(const QString &playlistId, bool save, MutationCallback cb)
+{
+    const QString endpoint = save ? QStringLiteral("like/like") : QStringLiteral("like/removelike");
+    const QJsonObject body{
+        {QStringLiteral("target"), QJsonObject{{QStringLiteral("playlistId"), playlistId}}},
+    };
+    postInnertube(endpoint, body, QString(), [playlistId, cb = std::move(cb)](const QJsonObject &, const QString &err) {
+        cb(err.isEmpty(), playlistId, err);
+    });
+}
+
 void InnertubeClient::setArtistSubscribed(const QString &channelId, bool subscribe, MutationCallback cb)
 {
     const QString endpoint = subscribe ? QStringLiteral("subscription/subscribe") : QStringLiteral("subscription/unsubscribe");

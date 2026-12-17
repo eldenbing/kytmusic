@@ -75,6 +75,9 @@ Kirigami.ScrollablePage {
 
     ListView {
         id: detailList
+        property int draggingIndex: -1
+        property int dropTargetIndex: -1
+        interactive: draggingIndex < 0
         clip: true
         topMargin: 20
         bottomMargin: 28
@@ -358,6 +361,23 @@ Kirigami.ScrollablePage {
                                 }
 
                                 HeroActionButton {
+                                    visible: appController.detailHeader.isAlbum === true && !authManager.anonymousMode
+                                    readonly property bool albumSaved: (appController.savedAlbumsRevision >= 0)
+                                                                       && (appController.detailHeader.isSaved === true
+                                                                           || appController.isAlbumSaved(appController.detailHeader.browseId || ""))
+                                    iconName: albumSaved ? "bookmark-remove" : "bookmark-new"
+                                    text: albumSaved ? i18n("Saved") : i18n("Save Album")
+                                    onClicked: appController.toggleSaveCurrentDetailAlbum()
+                                }
+
+                                HeroActionButton {
+                                    visible: appController.detailTracksModel.count > 0
+                                    iconName: "download"
+                                    text: i18n("Download All")
+                                    onClicked: appController.downloadDetailAll()
+                                }
+
+                                HeroActionButton {
                                     visible: appController.detailHeader.isEditable === true && authManager.signedIn
                                     iconName: "edit-rename"
                                     text: i18n("Rename")
@@ -375,6 +395,91 @@ Kirigami.ScrollablePage {
                                 }
                             }
                         }
+                    }
+                }
+
+                // Inline In-Playlist / Album Filter & Sort Toolbar
+                RowLayout {
+                    visible: appController.detailTracksModel.totalCount > 0 && !appController.detailLoading
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 28
+                    Layout.bottomMargin: 8
+                    spacing: 10
+
+                    Controls.TextField {
+                        id: detailFilterField
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: Theme.px(320)
+                        Layout.preferredHeight: Theme.px(34)
+                        placeholderText: i18n("Filter tracks…")
+                        text: appController.detailTracksModel.filterText
+                        onTextChanged: {
+                            if (appController.detailTracksModel.filterText !== text) {
+                                appController.detailTracksModel.filterText = text
+                            }
+                        }
+                    }
+
+                    Controls.ToolButton {
+                        id: clearDetailFilterBtn
+                        flat: true
+                        hoverEnabled: true
+                        focusPolicy: Qt.NoFocus
+                        visible: detailFilterField.text.length > 0
+                        implicitWidth: Theme.px(28)
+                        implicitHeight: Theme.px(28)
+                        onClicked: {
+                            detailFilterField.clear()
+                            appController.detailTracksModel.filterText = ""
+                        }
+
+                        background: Rectangle {
+                            radius: Theme.radiusPill
+                            color: clearDetailFilterBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                        }
+                        contentItem: Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconSm
+                            height: Theme.iconSm
+                            source: "edit-clear"
+                            color: Theme.textSecondary
+                        }
+                    }
+
+                    Controls.ComboBox {
+                        id: detailSortCombo
+                        Layout.preferredWidth: Theme.px(165)
+                        Layout.preferredHeight: Theme.px(34)
+                        model: [
+                            i18n("Sort: Default"),
+                            i18n("Sort: Title A–Z"),
+                            i18n("Sort: Artist A–Z"),
+                            i18n("Sort: Duration"),
+                            i18n("Sort: Reverse")
+                        ]
+                        currentIndex: appController.detailTracksModel.sortMode
+                        onActivated: function(idx) { appController.detailTracksModel.sortMode = idx }
+                    }
+
+                    Controls.Label {
+                        visible: appController.detailTracksModel.totalCount > 0
+                        text: appController.detailTracksModel.count === appController.detailTracksModel.totalCount
+                              ? i18np("%1 track", "%1 tracks", appController.detailTracksModel.totalCount)
+                              : i18n("%1 of %2", appController.detailTracksModel.count, appController.detailTracksModel.totalCount)
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSm
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Controls.Label {
+                        visible: appController.detailHeader.isEditable === true
+                                 && !appController.detailTracksModel.isFilteredOrSorted
+                                 && appController.detailTracksModel.totalCount > 1
+                        text: i18n("Drag ⋮⋮ to reorder")
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontXs
                     }
                 }
             }
@@ -397,6 +502,11 @@ Kirigami.ScrollablePage {
                 trackIndex: parent.index
                 trackData: parent.trackMap
                 showRemoveFromPlaylist: appController.detailHeader.isEditable === true
+                showDragHandle: appController.detailHeader.isEditable === true
+                                && !appController.detailTracksModel.isFilteredOrSorted
+                                && appController.detailTracksModel.count > 1
+                dragSourceIndex: detailList.draggingIndex
+                dragTargetIndex: detailList.dropTargetIndex
                 isActiveTrack: playbackController.hasTrack
                                && playbackController.currentTrack.videoId === parent.trackMap.videoId
 
@@ -417,6 +527,31 @@ Kirigami.ScrollablePage {
                     appController.rateTrack(t.videoId, next)
                 }
                 onCopyLinkRequested: function(vId) { appController.copyTrackLink(vId) }
+                onDragHandlePressed: function(idx) {
+                    detailList.draggingIndex = idx
+                    detailList.dropTargetIndex = idx
+                }
+                onDragHandleMoved: function(contentYPos) {
+                    if (detailList.draggingIndex < 0) return
+                    const clampedY = Math.max(0, Math.min(detailList.contentHeight - 1, contentYPos))
+                    const target = detailList.indexAt(10, clampedY)
+                    if (target >= 0) {
+                        detailList.dropTargetIndex = target
+                    }
+                }
+                onDragHandleReleased: {
+                    const from = detailList.draggingIndex
+                    const to = detailList.dropTargetIndex
+                    detailList.draggingIndex = -1
+                    detailList.dropTargetIndex = -1
+                    if (from >= 0 && to >= 0 && from !== to) {
+                        appController.moveTrackInDetailPlaylist(from, to)
+                    }
+                }
+                onDragHandleCanceled: {
+                    detailList.draggingIndex = -1
+                    detailList.dropTargetIndex = -1
+                }
             }
         }
 

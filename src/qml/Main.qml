@@ -105,7 +105,13 @@ Kirigami.ApplicationWindow {
     }
 
     function libraryTabForNavIndex(idx) {
-        return (idx >= 2 && idx <= 7) ? (idx - 2) : -1
+        if (idx >= 2 && idx <= 7) {
+            return idx - 2
+        }
+        if (idx === 10) {
+            return 6
+        }
+        return -1
     }
 
     readonly property bool canGoBack: root.nowPlayingOpen || pageStack.depth > 1
@@ -127,6 +133,7 @@ Kirigami.ApplicationWindow {
         case 7: return i18n("Uploads")
         case 8: return i18n("Settings")
         case 9: return i18n("Discover")
+        case 10: return i18n("Downloads")
         default: return i18n("KytMusic")
         }
     }
@@ -344,6 +351,7 @@ Kirigami.ApplicationWindow {
             authDialog.open()
             return
         }
+        playlistPickerDialog.targetTrack = track
         playlistPickerDialog.targetVideoId = track.videoId
         playlistPickerDialog.targetTrackTitle = track.title
         playlistPickerDialog.open()
@@ -547,7 +555,8 @@ Kirigami.ApplicationWindow {
                                 { idx: 4, label: i18n("Albums"), icon: "media-album-cover" },
                                 { idx: 5, label: i18n("Artists"), icon: "view-media-artist" },
                                 { idx: 6, label: i18n("History"), icon: "document-open-recent" },
-                                { idx: 7, label: i18n("Uploads"), icon: "cloud-upload" }
+                                { idx: 7, label: i18n("Uploads"), icon: "cloud-upload" },
+                                { idx: 10, label: i18n("Downloads"), icon: "download" }
                             ]
                             delegate: SidebarNavItem {
                                 required property var modelData
@@ -989,6 +998,7 @@ Kirigami.ApplicationWindow {
                     anonymousMode: authManager.anonymousMode
                     showRefresh: !root.nowPlayingOpen && (root.currentNavIndex === 0
                                                           || (root.currentNavIndex >= 2 && root.currentNavIndex <= 7)
+                                                          || root.currentNavIndex === 10
                                                           || (pageStack.currentItem && pageStack.currentItem.objectName === "detailPage"))
                     showNewPlaylist: !root.nowPlayingOpen
                                      && root.currentNavIndex === 3

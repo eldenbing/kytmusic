@@ -29,6 +29,30 @@ struct PinnedPlaylist {
     qint64 pinnedAt = 0;
 };
 
+struct SavedAlbum {
+    QString browseId;
+    QString playlistId;
+    QString title;
+    QString artist;
+    QString artistBrowseId;
+    QString subtitle;
+    QString year;
+    QString thumbnailUrl;
+    bool isExplicit = false;
+    qint64 savedAt = 0;
+};
+
+struct DownloadedTrack {
+    QString videoId;
+    TrackItem track;
+    QString filePath;
+    QString artworkPath;
+    qint64 fileSizeBytes = 0;
+    QString status; // queued, downloading, completed, failed
+    QString errorMessage;
+    qint64 downloadedAt = 0;
+};
+
 class CacheDatabase
 {
 public:
@@ -64,6 +88,17 @@ public:
     bool unpinPlaylist(const QString &browseId);
     QList<PinnedPlaylist> pinnedPlaylists() const;
     bool isPlaylistPinned(const QString &browseId) const;
+
+    bool saveAlbum(const SavedAlbum &album);
+    bool removeSavedAlbum(const QString &browseId);
+    QList<SavedAlbum> savedAlbums() const;
+    bool isAlbumSaved(const QString &browseId) const;
+
+    bool upsertDownload(const DownloadedTrack &download);
+    bool removeDownload(const QString &videoId);
+    std::optional<DownloadedTrack> downloadedTrack(const QString &videoId) const;
+    QList<DownloadedTrack> allDownloads() const;
+    void clearDownloads();
 
 private:
     QString m_dbPath;

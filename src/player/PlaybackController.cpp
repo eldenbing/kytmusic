@@ -6,12 +6,14 @@
 #include "auth/AuthManager.h"
 #include "cache/ArtworkCache.h"
 #include "cache/CacheDatabase.h"
+#include "cache/DownloadManager.h"
 #include "kytmusic.h"
 #include "ytm/InnertubeClient.h"
 #include "ytm/InnertubeParser.h"
 #include "ytm/LyricsParser.h"
 
 #include <QDateTime>
+#include <QFileInfo>
 #include <QPointer>
 
 #include <algorithm>
@@ -435,9 +437,10 @@ void PlaybackController::onPlayRequestedWhenStopped()
 
     resolveAndLoad(effectiveTrack, startPos, 0);
     ensureCurrentTrackMetadataLoaded();
-    if ((!effectiveTrack.isExplicit && KytMusicSettings::self()->preferExplicitAudio())
-        || effectiveTrack.isVideo
-        || InnertubeParser::isVideoThumbnailUrl(effectiveTrack.thumbnailUrl)) {
+    if (!(m_downloads && m_downloads->isDownloaded(effectiveTrack.videoId))
+        && ((!effectiveTrack.isExplicit && KytMusicSettings::self()->preferExplicitAudio())
+            || effectiveTrack.isVideo
+            || InnertubeParser::isVideoThumbnailUrl(effectiveTrack.thumbnailUrl))) {
         tryResolveExplicitAudioInBackground(effectiveTrack, m_loadGeneration, startPos);
     }
 
@@ -457,11 +460,30 @@ void PlaybackController::resolveAndLoad(const TrackItem &track, double resumePos
     m_prefetchTimer.stop();
     const quint64 gen = ++m_loadGeneration;
 
+    const QString targetId = track.videoId;
+    const QString localPath = m_downloads ? m_downloads->localFilePath(targetId) : QString();
+    if (!localPath.isEmpty()) {
+        m_resolving = false;
+        emit resolvingChanged();
+        m_currentResolveTier = 0;
+
+        ResolvedStream localStream;
+        localStream.videoId = targetId;
+        localStream.audioUrl = localPath;
+        localStream.formatId = QStringLiteral("local");
+        localStream.audioCodec = QFileInfo(localPath).suffix().toLower();
+        localStream.resolverTier = 0;
+
+        m_mpv->loadStream(localStream, resumePositionSeconds);
+        m_prefetchTimer.start();
+        emit trackStartedNotification(track, m_currentArtworkPath);
+        return;
+    }
+
     m_resolving = true;
     emit resolvingChanged();
     m_mpv->setLoading();
 
-    const QString targetId = track.videoId;
     m_resolver->resolve(targetId,
                         [this, gen, targetId, track, resumePositionSeconds](const ResolvedStream &stream, const QString &err) {
                             if (!stream.credits.isEmpty()) {

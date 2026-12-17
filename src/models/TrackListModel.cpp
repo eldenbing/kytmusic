@@ -4,6 +4,8 @@
 
 #include <QUrl>
 
+#include <algorithm>
+
 namespace KytMusic {
 
 namespace {
@@ -98,10 +100,8 @@ QHash<int, QByteArray> TrackListModel::roleNames() const
 
 void TrackListModel::setTracks(const QList<TrackItem> &tracks)
 {
-    beginResetModel();
-    m_tracks = tracks;
-    endResetModel();
-    emit countChanged();
+    m_sourceTracks = tracks;
+    rebuildVisibleTracks();
 }
 
 void TrackListModel::appendTracks(const QList<TrackItem> &tracks)
@@ -109,11 +109,17 @@ void TrackListModel::appendTracks(const QList<TrackItem> &tracks)
     if (tracks.isEmpty()) {
         return;
     }
-    const int start = m_tracks.size();
-    beginInsertRows(QModelIndex(), start, start + tracks.size() - 1);
-    m_tracks.append(tracks);
-    endInsertRows();
-    emit countChanged();
+    if (!isFilteredOrSorted()) {
+        const int start = m_tracks.size();
+        beginInsertRows(QModelIndex(), start, start + tracks.size() - 1);
+        m_sourceTracks.append(tracks);
+        m_tracks.append(tracks);
+        endInsertRows();
+        emit countChanged();
+        return;
+    }
+    m_sourceTracks.append(tracks);
+    rebuildVisibleTracks();
 }
 
 void TrackListModel::prependTrack(const TrackItem &track, int maxItems)
@@ -121,32 +127,27 @@ void TrackListModel::prependTrack(const TrackItem &track, int maxItems)
     if (!track.isValid()) {
         return;
     }
-    for (int i = m_tracks.size() - 1; i >= 0; --i) {
-        if (m_tracks.at(i).videoId == track.videoId) {
-            beginRemoveRows(QModelIndex(), i, i);
-            m_tracks.removeAt(i);
-            endRemoveRows();
+    for (int i = m_sourceTracks.size() - 1; i >= 0; --i) {
+        if (m_sourceTracks.at(i).videoId == track.videoId) {
+            m_sourceTracks.removeAt(i);
         }
     }
-    beginInsertRows(QModelIndex(), 0, 0);
-    m_tracks.prepend(track);
-    endInsertRows();
-    if (maxItems > 0 && m_tracks.size() > maxItems) {
-        beginRemoveRows(QModelIndex(), maxItems, m_tracks.size() - 1);
-        while (m_tracks.size() > maxItems) {
-            m_tracks.removeLast();
+    m_sourceTracks.prepend(track);
+    if (maxItems > 0 && m_sourceTracks.size() > maxItems) {
+        while (m_sourceTracks.size() > maxItems) {
+            m_sourceTracks.removeLast();
         }
-        endRemoveRows();
     }
-    emit countChanged();
+    rebuildVisibleTracks();
 }
 
 void TrackListModel::clear()
 {
-    if (m_tracks.isEmpty()) {
+    if (m_sourceTracks.isEmpty() && m_tracks.isEmpty()) {
         return;
     }
     beginResetModel();
+    m_sourceTracks.clear();
     m_tracks.clear();
     endResetModel();
     emit countChanged();
@@ -157,14 +158,151 @@ void TrackListModel::removeAt(int index)
     if (index < 0 || index >= m_tracks.size()) {
         return;
     }
+    const TrackItem removed = m_tracks.at(index);
+    for (int i = 0; i < m_sourceTracks.size(); ++i) {
+        const auto &src = m_sourceTracks.at(i);
+        if ((!removed.setVideoId.isEmpty() && src.setVideoId == removed.setVideoId)
+            || (removed.setVideoId.isEmpty() && src.videoId == removed.videoId)) {
+            m_sourceTracks.removeAt(i);
+            break;
+        }
+    }
     beginRemoveRows(QModelIndex(), index, index);
     m_tracks.removeAt(index);
     endRemoveRows();
     emit countChanged();
 }
 
+void TrackListModel::removeBySetOrVideoId(const QString &setVideoId, const QString &videoId)
+{
+    bool removedSource = false;
+    for (int i = 0; i < m_sourceTracks.size(); ++i) {
+        const auto &src = m_sourceTracks.at(i);
+        if ((!setVideoId.isEmpty() && src.setVideoId == setVideoId)
+            || (setVideoId.isEmpty() && !videoId.isEmpty() && src.videoId == videoId)) {
+            m_sourceTracks.removeAt(i);
+            removedSource = true;
+            break;
+        }
+    }
+    if (!removedSource) {
+        return;
+    }
+    for (int i = 0; i < m_tracks.size(); ++i) {
+        const auto &vis = m_tracks.at(i);
+        if ((!setVideoId.isEmpty() && vis.setVideoId == setVideoId)
+            || (setVideoId.isEmpty() && !videoId.isEmpty() && vis.videoId == videoId)) {
+            beginRemoveRows(QModelIndex(), i, i);
+            m_tracks.removeAt(i);
+            endRemoveRows();
+            break;
+        }
+    }
+    emit countChanged();
+}
+
+bool TrackListModel::moveTrack(int fromIndex, int toIndex)
+{
+    if (isFilteredOrSorted() || fromIndex < 0 || toIndex < 0
+        || fromIndex >= m_tracks.size() || toIndex >= m_tracks.size() || fromIndex == toIndex) {
+        return false;
+    }
+    const int destRow = (toIndex > fromIndex) ? (toIndex + 1) : toIndex;
+    if (!beginMoveRows(QModelIndex(), fromIndex, fromIndex, QModelIndex(), destRow)) {
+        return false;
+    }
+    m_sourceTracks.move(fromIndex, toIndex);
+    m_tracks.move(fromIndex, toIndex);
+    endMoveRows();
+    return true;
+}
+
+void TrackListModel::setFilterText(const QString &text)
+{
+    if (m_filterText == text) {
+        return;
+    }
+    m_filterText = text;
+    emit filterSortChanged();
+    rebuildVisibleTracks();
+}
+
+void TrackListModel::setSortMode(int mode)
+{
+    const int clamped = qBound(static_cast<int>(DefaultOrder), mode, static_cast<int>(ReverseOrder));
+    if (m_sortMode == clamped) {
+        return;
+    }
+    m_sortMode = clamped;
+    emit filterSortChanged();
+    rebuildVisibleTracks();
+}
+
+void TrackListModel::resetFilterAndSort()
+{
+    const bool changed = !m_filterText.isEmpty() || m_sortMode != DefaultOrder;
+    m_filterText.clear();
+    m_sortMode = DefaultOrder;
+    if (changed) {
+        emit filterSortChanged();
+        rebuildVisibleTracks();
+    }
+}
+
+void TrackListModel::rebuildVisibleTracks()
+{
+    QList<TrackItem> filtered;
+    const QString needle = m_filterText.trimmed().toLower();
+    if (needle.isEmpty()) {
+        filtered = m_sourceTracks;
+    } else {
+        filtered.reserve(m_sourceTracks.size());
+        for (const auto &t : std::as_const(m_sourceTracks)) {
+            if (t.title.toLower().contains(needle)
+                || t.artistDisplay().toLower().contains(needle)
+                || t.album.title.toLower().contains(needle)) {
+                filtered.append(t);
+            }
+        }
+    }
+
+    switch (m_sortMode) {
+    case TitleAsc:
+        std::stable_sort(filtered.begin(), filtered.end(), [](const TrackItem &a, const TrackItem &b) {
+            return QString::compare(a.title, b.title, Qt::CaseInsensitive) < 0;
+        });
+        break;
+    case ArtistAsc:
+        std::stable_sort(filtered.begin(), filtered.end(), [](const TrackItem &a, const TrackItem &b) {
+            return QString::compare(a.artistDisplay(), b.artistDisplay(), Qt::CaseInsensitive) < 0;
+        });
+        break;
+    case DurationAsc:
+        std::stable_sort(filtered.begin(), filtered.end(), [](const TrackItem &a, const TrackItem &b) {
+            return a.durationSeconds < b.durationSeconds;
+        });
+        break;
+    case ReverseOrder:
+        std::reverse(filtered.begin(), filtered.end());
+        break;
+    case DefaultOrder:
+    default:
+        break;
+    }
+
+    beginResetModel();
+    m_tracks = std::move(filtered);
+    endResetModel();
+    emit countChanged();
+}
+
 void TrackListModel::updateLikeStatus(const QString &videoId, const QString &rating)
 {
+    for (int i = 0; i < m_sourceTracks.size(); ++i) {
+        if (m_sourceTracks.at(i).videoId == videoId) {
+            m_sourceTracks[i].likeStatus = rating;
+        }
+    }
     for (int i = 0; i < m_tracks.size(); ++i) {
         if (m_tracks.at(i).videoId == videoId) {
             m_tracks[i].likeStatus = rating;
@@ -181,6 +319,26 @@ void TrackListModel::updateTrackArtwork(const QString &videoId, const TrackItem 
     }
     const bool hasGoodThumb = !upgraded.thumbnailUrl.isEmpty()
                               && !InnertubeParser::isVideoThumbnailUrl(upgraded.thumbnailUrl);
+    for (int i = 0; i < m_sourceTracks.size(); ++i) {
+        if (m_sourceTracks.at(i).videoId != videoId) {
+            continue;
+        }
+        if (hasGoodThumb && m_sourceTracks.at(i).thumbnailUrl != upgraded.thumbnailUrl
+            && (m_sourceTracks.at(i).thumbnailUrl.isEmpty()
+                || InnertubeParser::isVideoThumbnailUrl(m_sourceTracks.at(i).thumbnailUrl)
+                || m_sourceTracks.at(i).isVideo)) {
+            m_sourceTracks[i].thumbnailUrl = upgraded.thumbnailUrl;
+        }
+        if (m_sourceTracks.at(i).album.title.isEmpty() && !upgraded.album.title.isEmpty()) {
+            m_sourceTracks[i].album = upgraded.album;
+        }
+        if (m_sourceTracks.at(i).isVideo && !upgraded.isVideo) {
+            m_sourceTracks[i].isVideo = false;
+        }
+        if (!m_sourceTracks.at(i).isExplicit && upgraded.isExplicit) {
+            m_sourceTracks[i].isExplicit = true;
+        }
+    }
     for (int i = 0; i < m_tracks.size(); ++i) {
         if (m_tracks.at(i).videoId != videoId) {
             continue;

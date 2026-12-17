@@ -139,5 +139,9 @@
       <min>20</min>
       <max>2048</max>
     </entry>
+    <entry name="DownloadsDirectory" type="String">
+      <label>Directory for offline audio downloads</label>
+      <default></default>
+    </entry>
   </group>
 </kcfg>

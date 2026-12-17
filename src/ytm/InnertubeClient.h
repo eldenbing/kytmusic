@@ -51,6 +51,7 @@ public:
     void fetchCredits(const QString &creditsBrowseId, CreditsCallback cb);
 
     void rateTrack(const QString &videoId, const QString &rating, MutationCallback cb);
+    void ratePlaylist(const QString &playlistId, bool save, MutationCallback cb);
     void setArtistSubscribed(const QString &channelId, bool subscribe, MutationCallback cb);
     void createPlaylist(const QString &title,
                         const QString &description,

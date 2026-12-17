@@ -16,6 +16,7 @@ namespace KytMusic {
 class ArtworkCache;
 class AuthManager;
 class CacheDatabase;
+class DownloadManager;
 class InnertubeClient;
 class MpvController;
 class QueueManager;
@@ -95,6 +96,7 @@ public:
                                      const TrackItem &chosenTrack,
                                      bool rememberOverride);
     void clearVersionCaches();
+    void setDownloadManager(DownloadManager *downloads) { m_downloads = downloads; }
 
     static std::optional<TrackItem> findBestExplicitAudioMatch(const TrackItem &original,
                                                                const QList<TrackItem> &candidates);
@@ -143,6 +145,7 @@ private:
     ArtworkCache *m_artwork = nullptr;
     CacheDatabase *m_db = nullptr;
     AuthManager *m_auth = nullptr;
+    DownloadManager *m_downloads = nullptr;
 
     bool m_resolving = false;
     bool m_restoringSession = false;

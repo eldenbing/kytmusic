@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cache/CacheDatabase.h"
 #include "models/LyricsModel.h"
 #include "models/QueueModel.h"
 #include "models/ShelfListModel.h"
@@ -19,6 +20,7 @@ namespace KytMusic {
 class ArtworkCache;
 class AuthManager;
 class CacheDatabase;
+class DownloadManager;
 class InnertubeClient;
 class MpvController;
 class PlaybackController;
@@ -67,7 +69,10 @@ class AppController : public QObject
     Q_PROPERTY(int activeLibraryTab READ activeLibraryTab NOTIFY libraryStateChanged)
     Q_PROPERTY(bool hasMoreLibrary READ hasMoreLibrary NOTIFY libraryStateChanged)
     Q_PROPERTY(QVariantList userPlaylists READ userPlaylists NOTIFY userPlaylistsChanged)
+    Q_PROPERTY(QVariantList pickerPlaylists READ pickerPlaylists NOTIFY pickerPlaylistsChanged)
     Q_PROPERTY(QVariantList pinnedPlaylists READ pinnedPlaylists NOTIFY pinnedPlaylistsChanged)
+    Q_PROPERTY(QVariantList libraryAlbums READ libraryAlbums NOTIFY libraryAlbumsChanged)
+    Q_PROPERTY(int savedAlbumsRevision READ savedAlbumsRevision NOTIFY libraryAlbumsChanged)
 
     // Discover state
     Q_PROPERTY(bool discoverLoading READ discoverLoading NOTIFY discoverStateChanged)
@@ -107,6 +112,7 @@ public:
                   QObject *parent = nullptr);
 
     void startup();
+    void setDownloadManager(DownloadManager *downloads);
 
     ShelfListModel *homeModel() const { return m_homeModel; }
     TrackListModel *searchTracksModel() const { return m_searchTracksModel; }
@@ -142,7 +148,10 @@ public:
     int activeLibraryTab() const { return m_activeLibraryTab; }
     bool hasMoreLibrary() const { return !m_libraryContinuation.isEmpty(); }
     QVariantList userPlaylists() const { return m_userPlaylists; }
+    QVariantList pickerPlaylists() const { return m_pickerPlaylists; }
     QVariantList pinnedPlaylists() const;
+    QVariantList libraryAlbums() const;
+    int savedAlbumsRevision() const { return m_savedAlbumsRevision; }
 
     bool discoverLoading() const { return m_discoverLoading; }
     QString discoverActiveMode() const { return m_discoverActiveMode; }
@@ -205,12 +214,23 @@ public:
     Q_INVOKABLE QString artworkUrlFor(const QString &url) const;
     Q_INVOKABLE QString highResArtworkUrlFor(const QString &url) const;
 
-    // Pinned playlists & Library save
+    // Pinned playlists, Saved Albums & Library save
     Q_INVOKABLE bool isPlaylistPinned(const QString &browseId) const;
     Q_INVOKABLE void togglePinPlaylist(const QVariantMap &playlistMap);
     Q_INVOKABLE void pinCurrentDetailPlaylist();
     Q_INVOKABLE void unpinPlaylist(const QString &browseId);
     Q_INVOKABLE void saveDetailPlaylistToLibrary();
+    Q_INVOKABLE void downloadDetailAll();
+
+    Q_INVOKABLE bool isAlbumSaved(const QString &browseId) const;
+    Q_INVOKABLE void toggleSaveAlbum(const QVariantMap &albumMap);
+    Q_INVOKABLE void toggleSaveCurrentDetailAlbum();
+    Q_INVOKABLE void playAlbumFromCard(const QVariantMap &albumMap, bool shuffled = false, bool playNext = false);
+    Q_INVOKABLE void startAlbumRadioFromCard(const QVariantMap &albumMap);
+
+    // Playlist duplicate check & editing
+    Q_INVOKABLE void preparePlaylistPickerForTrack(const QVariantMap &trackMap);
+    Q_INVOKABLE void moveTrackInDetailPlaylist(int fromIndex, int toIndex);
 
     // Discover / Random modes
     Q_INVOKABLE void playPureRandomTrack();
@@ -237,6 +257,8 @@ signals:
     void searchStateChanged();
     void libraryStateChanged();
     void userPlaylistsChanged();
+    void pickerPlaylistsChanged();
+    void libraryAlbumsChanged();
     void pinnedPlaylistsChanged();
     void discoverStateChanged();
     void detailStateChanged();
@@ -267,6 +289,9 @@ private:
     void enqueueVideoArtworkEnrichment(const QList<HomeShelf> &shelves, quint64 generation);
     void pumpVideoArtworkEnrichment();
     void refreshPinnedPlaylists();
+    void rebuildLibraryAlbums();
+    void ingestRemoteAlbumsFromShelves(const QList<HomeShelf> &shelves, bool clearExisting);
+    void rebuildPickerPlaylistsForCurrentTrack();
     void registerKnownSavedTracks(const QList<TrackItem> &tracks);
     void runPureRandomAttempt(quint64 reqId, int attemptsLeft);
     void startSmartDiscoveryWithTaste(quint64 reqId);
@@ -284,6 +309,7 @@ private:
     MpvController *m_mpv = nullptr;
     QueueManager *m_queue = nullptr;
     PlaybackController *m_playback = nullptr;
+    DownloadManager *m_downloads = nullptr;
 
     ShelfListModel *m_homeModel = nullptr;
     TrackListModel *m_searchTracksModel = nullptr;
@@ -329,8 +355,16 @@ private:
     quint64 m_libraryReqId = 0;
     quint64 m_shuffleFetchGen = 0;
     QVariantList m_userPlaylists;
+    QVariantList m_pickerPlaylists;
+    TrackItem m_pickerTargetTrack;
+    quint64 m_pickerReqId = 0;
+    QHash<QString, QList<TrackItem>> m_playlistTracksCache;
     QVariantList m_pinnedPlaylists;
     QSet<QString> m_pinnedBrowseIds;
+    QList<SavedAlbum> m_remoteAlbums;
+    QVariantList m_libraryAlbums;
+    QSet<QString> m_savedAlbumIds;
+    int m_savedAlbumsRevision = 0;
 
     bool m_discoverLoading = false;
     QString m_discoverActiveMode;

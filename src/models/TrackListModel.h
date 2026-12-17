@@ -11,8 +11,21 @@ class TrackListModel : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
+    Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterSortChanged)
+    Q_PROPERTY(int sortMode READ sortMode WRITE setSortMode NOTIFY filterSortChanged)
+    Q_PROPERTY(bool isFilteredOrSorted READ isFilteredOrSorted NOTIFY filterSortChanged)
 
 public:
+    enum SortMode {
+        DefaultOrder = 0,
+        TitleAsc = 1,
+        ArtistAsc = 2,
+        DurationAsc = 3,
+        ReverseOrder = 4,
+    };
+    Q_ENUM(SortMode)
+
     enum Roles {
         VideoIdRole = Qt::UserRole + 1,
         TitleRole,
@@ -43,17 +56,34 @@ public:
     void prependTrack(const TrackItem &track, int maxItems = 100);
     void clear();
     void removeAt(int index);
+    void removeBySetOrVideoId(const QString &setVideoId, const QString &videoId);
+    bool moveTrack(int fromIndex, int toIndex);
     void updateLikeStatus(const QString &videoId, const QString &rating);
     void updateTrackArtwork(const QString &videoId, const TrackItem &upgraded);
 
+    int totalCount() const { return m_sourceTracks.size(); }
+    QString filterText() const { return m_filterText; }
+    void setFilterText(const QString &text);
+    int sortMode() const { return m_sortMode; }
+    void setSortMode(int mode);
+    bool isFilteredOrSorted() const { return !m_filterText.trimmed().isEmpty() || m_sortMode != DefaultOrder; }
+    Q_INVOKABLE void resetFilterAndSort();
+
     const QList<TrackItem> &tracks() const { return m_tracks; }
+    const QList<TrackItem> &sourceTracks() const { return m_sourceTracks; }
     Q_INVOKABLE QVariantMap trackMapAt(int index) const;
 
 signals:
     void countChanged();
+    void filterSortChanged();
 
 private:
+    void rebuildVisibleTracks();
+
+    QList<TrackItem> m_sourceTracks;
     QList<TrackItem> m_tracks;
+    QString m_filterText;
+    int m_sortMode = DefaultOrder;
 };
 
 } // namespace KytMusic

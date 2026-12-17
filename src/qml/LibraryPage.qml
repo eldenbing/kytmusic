@@ -17,6 +17,7 @@ Kirigami.ScrollablePage {
         case 3: return i18n("Artists")
         case 4: return i18n("History")
         case 5: return i18n("Uploads")
+        case 6: return i18n("Downloads")
         default: return i18n("Library")
         }
     }
@@ -33,6 +34,43 @@ Kirigami.ScrollablePage {
     signal openAuthDialog()
     signal addTrackToPlaylist(var track)
     signal switchVersion(var track)
+
+    property string albumFilterText: ""
+    property int albumSortMode: 0 // 0=Recently Saved, 1=Title A-Z, 2=Artist A-Z, 3=Year
+
+    readonly property var filteredSortedAlbums: {
+        const src = appController.libraryAlbums || []
+        const needle = root.albumFilterText.trim().toLowerCase()
+        const out = []
+        for (let i = 0; i < src.length; ++i) {
+            const a = src[i]
+            if (needle.length > 0) {
+                const t = (a.title || "").toLowerCase()
+                const ar = (a.artist || "").toLowerCase()
+                const sub = (a.subtitle || "").toLowerCase()
+                if (!t.includes(needle) && !ar.includes(needle) && !sub.includes(needle)) {
+                    continue
+                }
+            }
+            out.push(a)
+        }
+        if (root.albumSortMode === 1) {
+            out.sort(function(a, b) {
+                return (a.title || "").localeCompare(b.title || "")
+            })
+        } else if (root.albumSortMode === 2) {
+            out.sort(function(a, b) {
+                return (a.artist || a.subtitle || "").localeCompare(b.artist || b.subtitle || "")
+            })
+        } else if (root.albumSortMode === 3) {
+            out.sort(function(a, b) {
+                const ya = parseInt(a.year || "0", 10) || 0
+                const yb = parseInt(b.year || "0", 10) || 0
+                return yb - ya
+            })
+        }
+        return out
+    }
 
     function openCreatePlaylistDialog() {
         createPlaylistDialog.open()
@@ -74,7 +112,7 @@ Kirigami.ScrollablePage {
                 Kirigami.PlaceholderMessage {
                     Layout.fillWidth: true
                     Layout.margins: 48
-                    visible: authManager.anonymousMode
+                    visible: authManager.anonymousMode && appController.activeLibraryTab !== 6
                     icon.name: "view-private"
                     text: i18n("Anonymous Mode Active")
                     explanation: i18n("Your library and listening history are hidden and won't be saved while browsing anonymously.")
@@ -90,7 +128,11 @@ Kirigami.ScrollablePage {
                 Kirigami.PlaceholderMessage {
                     Layout.fillWidth: true
                     Layout.margins: 48
-                    visible: !authManager.anonymousMode && !authManager.signedIn && appController.activeLibraryTab !== 4
+                    visible: !authManager.anonymousMode
+                             && !authManager.signedIn
+                             && appController.activeLibraryTab !== 4
+                             && appController.activeLibraryTab !== 6
+                             && !(appController.activeLibraryTab === 2 && appController.libraryAlbums.length > 0)
                     icon.name: "user-identity"
                     text: i18n("Sign in to view your %1", root.sectionTitle)
                     explanation: i18n("Liked songs, playlists, saved albums, subscriptions, and uploads require an authenticated YouTube Music session.")
@@ -116,6 +158,7 @@ Kirigami.ScrollablePage {
                     active: appController.libraryLoading
                             && appController.libraryTracksModel.count === 0
                             && appController.libraryShelvesModel.count === 0
+                            && !(appController.activeLibraryTab === 2 && appController.libraryAlbums.length > 0)
                     visible: active
                     Layout.fillWidth: true
                     Layout.leftMargin: 28
@@ -143,7 +186,7 @@ Kirigami.ScrollablePage {
                             }
                         }
 
-                        // Card shelf skeleton
+                        // Card grid/shelf skeleton
                         Repeater {
                             model: (appController.activeLibraryTab >= 1 && appController.activeLibraryTab <= 3) ? 2 : 0
                             delegate: ColumnLayout {
@@ -176,8 +219,323 @@ Kirigami.ScrollablePage {
                     }
                 }
 
+                // Responsive Albums Grid Tab (tabIndex === 2)
+                ColumnLayout {
+                    visible: appController.activeLibraryTab === 2 && !authManager.anonymousMode
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 28
+                    spacing: 16
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        visible: appController.libraryAlbums.length > 0 || root.albumFilterText.length > 0
+
+                        Controls.TextField {
+                            id: albumFilterField
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Theme.px(340)
+                            Layout.preferredHeight: Theme.px(36)
+                            placeholderText: i18n("Filter albums by title or artist…")
+                            text: root.albumFilterText
+                            onTextChanged: root.albumFilterText = text
+                        }
+
+                        Controls.ToolButton {
+                            id: clearAlbumFilterBtn
+                            flat: true
+                            hoverEnabled: true
+                            focusPolicy: Qt.NoFocus
+                            visible: albumFilterField.text.length > 0
+                            implicitWidth: Theme.px(28)
+                            implicitHeight: Theme.px(28)
+                            onClicked: {
+                                albumFilterField.clear()
+                                root.albumFilterText = ""
+                            }
+                            background: Rectangle {
+                                radius: Theme.radiusPill
+                                color: clearAlbumFilterBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                            }
+                            contentItem: Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: Theme.iconSm
+                                height: Theme.iconSm
+                                source: "edit-clear"
+                                color: Theme.textSecondary
+                            }
+                        }
+
+                        Controls.ComboBox {
+                            Layout.preferredWidth: Theme.px(175)
+                            Layout.preferredHeight: Theme.px(36)
+                            model: [
+                                i18n("Sort: Recently Saved"),
+                                i18n("Sort: Title A–Z"),
+                                i18n("Sort: Artist A–Z"),
+                                i18n("Sort: Year")
+                            ]
+                            currentIndex: root.albumSortMode
+                            onActivated: function(idx) { root.albumSortMode = idx }
+                        }
+
+                        Controls.Label {
+                            text: i18np("%1 album", "%1 albums", root.filteredSortedAlbums.length)
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSm
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    Kirigami.PlaceholderMessage {
+                        Layout.fillWidth: true
+                        Layout.margins: 36
+                        visible: !appController.libraryLoading && root.filteredSortedAlbums.length === 0
+                                 && (authManager.signedIn || appController.libraryAlbums.length > 0)
+                        icon.name: "media-album-cover"
+                        text: root.albumFilterText.trim().length > 0
+                              ? i18n("No matching albums")
+                              : i18n("No saved albums yet")
+                        explanation: root.albumFilterText.trim().length > 0
+                                     ? i18n("Try clearing your filter query.")
+                                     : i18n("Open any album and click Save Album to keep it here.")
+                    }
+
+                    Flow {
+                        visible: root.filteredSortedAlbums.length > 0
+                        Layout.fillWidth: true
+                        spacing: 16
+
+                        Repeater {
+                            model: appController.activeLibraryTab === 2 ? root.filteredSortedAlbums : []
+                            delegate: Item {
+                                id: albumCard
+                                required property var modelData
+                                width: Theme.cardWidth
+                                height: Theme.cardHeight + Theme.px(14)
+
+                                readonly property bool hovered: albumHover.hovered
+
+                                HoverHandler { id: albumHover }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: function(mouse) {
+                                        if (mouse.button === Qt.RightButton) {
+                                            albumCtxLoader.active = true
+                                            if (albumCtxLoader.item) {
+                                                albumCtxLoader.item.popup()
+                                            }
+                                        } else {
+                                            root.openBrowse(albumCard.modelData.browseId || "", "")
+                                        }
+                                    }
+                                }
+
+                                Loader {
+                                    id: albumCtxLoader
+                                    active: false
+                                    sourceComponent: Controls.Menu {
+                                        Controls.MenuItem {
+                                            text: i18n("Open Album")
+                                            icon.name: "media-album-cover"
+                                            onTriggered: root.openBrowse(albumCard.modelData.browseId || "", "")
+                                        }
+                                        Controls.MenuItem {
+                                            text: i18n("Play")
+                                            icon.name: "media-playback-start"
+                                            onTriggered: appController.playAlbumFromCard(albumCard.modelData, false, false)
+                                        }
+                                        Controls.MenuItem {
+                                            text: i18n("Shuffle")
+                                            icon.name: "media-playlist-shuffle"
+                                            onTriggered: appController.playAlbumFromCard(albumCard.modelData, true, false)
+                                        }
+                                        Controls.MenuItem {
+                                            text: i18n("Play Next")
+                                            icon.name: "media-seek-forward"
+                                            onTriggered: appController.playAlbumFromCard(albumCard.modelData, false, true)
+                                        }
+                                        Controls.MenuItem {
+                                            text: i18n("Start Radio")
+                                            icon.name: "media-optical"
+                                            onTriggered: appController.startAlbumRadioFromCard(albumCard.modelData)
+                                        }
+                                        Controls.MenuSeparator {}
+                                        Controls.MenuItem {
+                                            text: i18n("Remove from Albums")
+                                            icon.name: "bookmark-remove"
+                                            onTriggered: appController.toggleSaveAlbum(albumCard.modelData)
+                                        }
+                                        Controls.MenuItem {
+                                            text: i18n("Copy Link")
+                                            icon.name: "edit-copy"
+                                            onTriggered: appController.copyBrowseLink(albumCard.modelData.browseId || "",
+                                                                                      albumCard.modelData.playlistId || "")
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 4
+                                    spacing: 8
+
+                                    Item {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: width
+                                        Layout.minimumHeight: width
+
+                                        Kirigami.ShadowedRectangle {
+                                            anchors.fill: parent
+                                            radius: Theme.radiusCard
+                                            color: Theme.bgCard
+                                            shadow.size: albumCard.hovered ? Theme.px(22) : Theme.px(12)
+                                            shadow.yOffset: albumCard.hovered ? Theme.px(8) : Theme.px(4)
+                                            shadow.color: Theme.shadowColor
+
+                                            RoundedImage {
+                                                anchors.fill: parent
+                                                source: albumCard.modelData.imageSource || ""
+                                                radius: Theme.radiusCard
+                                                maxDecodeSize: 256
+                                                hoverZoom: true
+                                                forceZoom: albumCard.hovered
+                                                placeholderColor: Theme.bgSurface
+                                                fallbackIcon: "media-album-cover"
+                                                fallbackIconSize: 38
+                                            }
+
+                                            Rectangle {
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                height: 68
+                                                radius: Theme.radiusCard
+                                                opacity: albumCard.hovered ? 0.65 : 0.0
+                                                Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
+                                                gradient: Gradient {
+                                                    GradientStop { position: 0.0; color: "transparent" }
+                                                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.85) }
+                                                }
+                                            }
+
+                                            // Direct Play Button on Hover
+                                            Kirigami.ShadowedRectangle {
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                anchors.margins: 10
+                                                width: Theme.px(38)
+                                                height: Theme.px(38)
+                                                radius: width / 2
+                                                color: albumPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                shadow.size: Theme.px(12)
+                                                shadow.yOffset: Theme.px(3)
+                                                shadow.color: Theme.shadowColor
+                                                opacity: albumCard.hovered ? 0.98 : 0.0
+                                                scale: albumCard.hovered ? 1.0 : 0.82
+                                                z: 2
+                                                Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
+                                                Behavior on scale { NumberAnimation { duration: Theme.durFast } }
+
+                                                Kirigami.Icon {
+                                                    anchors.centerIn: parent
+                                                    width: Theme.iconLg
+                                                    height: Theme.iconLg
+                                                    source: "media-playback-start"
+                                                    color: Theme.onAccent
+                                                }
+
+                                                MouseArea {
+                                                    id: albumPlayMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: appController.playAlbumFromCard(albumCard.modelData, false, false)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 5
+
+                                            Controls.Label {
+                                                Layout.fillWidth: true
+                                                text: albumCard.modelData.title || ""
+                                                color: Theme.textPrimary
+                                                font.pixelSize: Theme.fontBody
+                                                font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Rectangle {
+                                                visible: albumCard.modelData.isExplicit === true
+                                                Layout.alignment: Qt.AlignVCenter
+                                                radius: Theme.radiusControl
+                                                color: Theme.glassElevated
+                                                implicitWidth: albExpLbl.implicitWidth + 8
+                                                implicitHeight: albExpLbl.implicitHeight + 2
+
+                                                Controls.Label {
+                                                    id: albExpLbl
+                                                    anchors.centerIn: parent
+                                                    text: "E"
+                                                    color: Theme.textSecondary
+                                                    font.weight: Font.Bold
+                                                    font.pixelSize: Theme.px(10)
+                                                }
+                                            }
+                                        }
+
+                                        Controls.Label {
+                                            readonly property bool clickableArtist: (albumCard.modelData.artistBrowseId || "").length > 0
+                                            Layout.fillWidth: true
+                                            text: {
+                                                const ar = albumCard.modelData.artist || albumCard.modelData.subtitle || ""
+                                                const yr = albumCard.modelData.year || ""
+                                                if (ar.length > 0 && yr.length > 0 && !ar.includes(yr)) {
+                                                    return ar + " • " + yr
+                                                }
+                                                return ar.length > 0 ? ar : yr
+                                            }
+                                            color: (clickableArtist && artistLinkMouse.containsMouse) ? Theme.accent : Theme.textSecondary
+                                            font.pixelSize: Theme.fontSm
+                                            font.underline: clickableArtist && artistLinkMouse.containsMouse
+                                            elide: Text.ElideRight
+
+                                            MouseArea {
+                                                id: artistLinkMouse
+                                                anchors.fill: parent
+                                                enabled: parent.clickableArtist
+                                                hoverEnabled: parent.clickableArtist
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                onClicked: root.openBrowse(albumCard.modelData.artistBrowseId || "", "")
+                                            }
+                                        }
+                                    }
+
+                                    Item { Layout.fillHeight: true }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Shelves for Playlists & Artists tabs (tabs 1 and 3)
                 Repeater {
-                    model: appController.libraryShelvesModel
+                    model: (appController.activeLibraryTab === 1 || appController.activeLibraryTab === 3)
+                           ? appController.libraryShelvesModel
+                           : null
                     delegate: ShelfCarousel {
                         Layout.fillWidth: true
                         onOpenBrowse: function(bId, p) { root.openBrowse(bId, p) }
@@ -186,19 +544,33 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                RowLayout {
-                    visible: appController.libraryTracksModel.count > 0
+                // Empty Downloads placeholder (tab 6)
+                Kirigami.PlaceholderMessage {
+                    Layout.fillWidth: true
+                    Layout.margins: 48
+                    visible: appController.activeLibraryTab === 6
+                             && appController.libraryTracksModel.totalCount === 0
+                    icon.name: "download"
+                    text: i18n("No offline downloads yet")
+                    explanation: i18n("Use Download on any track, album, or playlist to listen instantly offline.")
+                }
+
+                // Play / Shuffle + Filter / Sort Toolbar for Track Tabs (Liked Songs, History, Uploads, Downloads)
+                Flow {
+                    visible: appController.activeLibraryTab !== 2
+                             && appController.libraryTracksModel.totalCount > 0
                     Layout.fillWidth: true
                     Layout.leftMargin: 28
                     Layout.rightMargin: 28
                     Layout.bottomMargin: 8
-                    spacing: 8
+                    spacing: 10
 
                     Rectangle {
                         implicitWidth: libPlayRow.implicitWidth + Theme.px(24)
                         implicitHeight: Theme.px(34)
                         radius: Theme.radiusPill
                         color: libPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
+                        opacity: appController.libraryTracksModel.count > 0 ? 1.0 : 0.45
 
                         RowLayout {
                             id: libPlayRow
@@ -221,8 +593,9 @@ Kirigami.ScrollablePage {
                         MouseArea {
                             id: libPlayMouse
                             anchors.fill: parent
+                            enabled: appController.libraryTracksModel.count > 0
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: appController.playLibraryAll(false)
                         }
                     }
@@ -232,6 +605,7 @@ Kirigami.ScrollablePage {
                         implicitHeight: Theme.px(34)
                         radius: Theme.radiusPill
                         color: libShufMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
+                        opacity: appController.libraryTracksModel.count > 0 ? 1.0 : 0.45
                         Behavior on color { ColorAnimation { duration: Theme.durFast } }
 
                         RowLayout {
@@ -255,20 +629,49 @@ Kirigami.ScrollablePage {
                         MouseArea {
                             id: libShufMouse
                             anchors.fill: parent
+                            enabled: appController.libraryTracksModel.count > 0
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: appController.playLibraryAll(true)
                         }
                     }
 
+                    Controls.TextField {
+                        id: libFilterField
+                        width: Theme.px(230)
+                        height: Theme.px(34)
+                        placeholderText: i18n("Filter tracks…")
+                        text: appController.libraryTracksModel.filterText
+                        onTextChanged: {
+                            if (appController.libraryTracksModel.filterText !== text) {
+                                appController.libraryTracksModel.filterText = text
+                            }
+                        }
+                    }
+
+                    Controls.ComboBox {
+                        width: Theme.px(165)
+                        height: Theme.px(34)
+                        model: [
+                            i18n("Sort: Default"),
+                            i18n("Sort: Title A–Z"),
+                            i18n("Sort: Artist A–Z"),
+                            i18n("Sort: Duration"),
+                            i18n("Sort: Reverse")
+                        ]
+                        currentIndex: appController.libraryTracksModel.sortMode
+                        onActivated: function(idx) { appController.libraryTracksModel.sortMode = idx }
+                    }
+
                     Controls.Label {
-                        Layout.leftMargin: 6
-                        text: i18np("%1 track", "%1 tracks", appController.libraryTracksModel.count)
+                        height: Theme.px(34)
+                        verticalAlignment: Text.AlignVCenter
+                        text: appController.libraryTracksModel.count === appController.libraryTracksModel.totalCount
+                              ? i18np("%1 track", "%1 tracks", appController.libraryTracksModel.totalCount)
+                              : i18n("%1 of %2 tracks", appController.libraryTracksModel.count, appController.libraryTracksModel.totalCount)
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSm
                     }
-
-                    Item { Layout.fillWidth: true }
                 }
             }
         }
@@ -331,7 +734,9 @@ Kirigami.ScrollablePage {
 
                 Controls.BusyIndicator {
                     visible: appController.libraryLoading
-                             && (appController.libraryTracksModel.count > 0 || appController.libraryShelvesModel.count > 0)
+                             && (appController.libraryTracksModel.count > 0
+                                 || appController.libraryShelvesModel.count > 0
+                                 || (appController.activeLibraryTab === 2 && appController.libraryAlbums.length > 0))
                     running: visible && (!Window.window || Window.window.visible)
                     Layout.alignment: Qt.AlignHCenter
                 }

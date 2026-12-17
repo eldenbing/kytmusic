@@ -4,6 +4,7 @@
 #include "auth/AuthManager.h"
 #include "cache/ArtworkCache.h"
 #include "cache/CacheDatabase.h"
+#include "cache/DownloadManager.h"
 #include "desktop/DesktopIntegration.h"
 #include "desktop/DiscordRpcController.h"
 #ifndef Q_OS_WIN
@@ -179,10 +180,13 @@ int main(int argc, char *argv[])
     mpvController->initialize();
 
     auto *queueManager = new KytMusic::QueueManager(cacheDb, &app);
+    auto *downloadManager = new KytMusic::DownloadManager(cacheDb, authManager, artworkCache, &app);
     auto *playbackController = new KytMusic::PlaybackController(
         queueManager, streamResolver, mpvController, innertubeClient, artworkCache, cacheDb, authManager, &app);
+    playbackController->setDownloadManager(downloadManager);
     auto *appController = new KytMusic::AppController(
         authManager, cacheDb, artworkCache, innertubeClient, streamResolver, mpvController, queueManager, playbackController, &app);
+    appController->setDownloadManager(downloadManager);
 
 #ifndef Q_OS_WIN
     auto *mpris = new KytMusic::MprisController(playbackController, queueManager, mpvController, &app);
@@ -229,6 +233,7 @@ int main(int argc, char *argv[])
     ctx->setContextProperty(QStringLiteral("mpvController"), mpvController);
     ctx->setContextProperty(QStringLiteral("queueManager"), queueManager);
     ctx->setContextProperty(QStringLiteral("playbackController"), playbackController);
+    ctx->setContextProperty(QStringLiteral("downloadManager"), downloadManager);
     ctx->setContextProperty(QStringLiteral("desktopIntegration"), desktop);
     ctx->setContextProperty(QStringLiteral("discordRpc"), discordRpc);
     ctx->setContextProperty(QStringLiteral("ytmSettings"), KytMusicSettings::self());

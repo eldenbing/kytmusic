@@ -95,6 +95,28 @@ bool CacheDatabase::initialize()
         "subtitle TEXT NOT NULL, "
         "thumbnail_url TEXT NOT NULL, "
         "pinned_at INTEGER NOT NULL)"));
+    q.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS saved_albums ("
+        "browse_id TEXT PRIMARY KEY, "
+        "playlist_id TEXT NOT NULL, "
+        "title TEXT NOT NULL, "
+        "artist TEXT NOT NULL, "
+        "artist_browse_id TEXT NOT NULL, "
+        "subtitle TEXT NOT NULL, "
+        "year TEXT NOT NULL, "
+        "thumbnail_url TEXT NOT NULL, "
+        "is_explicit INTEGER NOT NULL DEFAULT 0, "
+        "saved_at INTEGER NOT NULL)"));
+    q.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS downloaded_tracks ("
+        "video_id TEXT PRIMARY KEY, "
+        "track_json TEXT NOT NULL, "
+        "file_path TEXT NOT NULL, "
+        "artwork_path TEXT NOT NULL, "
+        "file_size_bytes INTEGER NOT NULL DEFAULT 0, "
+        "status TEXT NOT NULL, "
+        "error_message TEXT NOT NULL, "
+        "downloaded_at INTEGER NOT NULL)"));
 
     m_initialized = true;
     return true;
@@ -478,6 +500,177 @@ bool CacheDatabase::isPlaylistPinned(const QString &browseId) const
     q.prepare(QStringLiteral("SELECT 1 FROM pinned_playlists WHERE browse_id = ? LIMIT 1"));
     q.addBindValue(browseId.trimmed());
     return q.exec() && q.next();
+}
+
+bool CacheDatabase::saveAlbum(const SavedAlbum &album)
+{
+    if (!isOpen() || album.browseId.trimmed().isEmpty()) {
+        return false;
+    }
+    auto nn = [](const QString &s) { return s.isNull() ? QStringLiteral("") : s; };
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral(
+        "INSERT OR REPLACE INTO saved_albums"
+        "(browse_id, playlist_id, title, artist, artist_browse_id, subtitle, year, thumbnail_url, is_explicit, saved_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+    q.addBindValue(nn(album.browseId.trimmed()));
+    q.addBindValue(nn(album.playlistId.trimmed()));
+    q.addBindValue(nn(album.title.trimmed()));
+    q.addBindValue(nn(album.artist.trimmed()));
+    q.addBindValue(nn(album.artistBrowseId.trimmed()));
+    q.addBindValue(nn(album.subtitle.trimmed()));
+    q.addBindValue(nn(album.year.trimmed()));
+    q.addBindValue(nn(album.thumbnailUrl.trimmed()));
+    q.addBindValue(album.isExplicit ? 1 : 0);
+    q.addBindValue(album.savedAt > 0 ? album.savedAt : QDateTime::currentSecsSinceEpoch());
+    return q.exec();
+}
+
+bool CacheDatabase::removeSavedAlbum(const QString &browseId)
+{
+    if (!isOpen() || browseId.trimmed().isEmpty()) {
+        return false;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral("DELETE FROM saved_albums WHERE browse_id = ?"));
+    q.addBindValue(browseId.trimmed());
+    return q.exec();
+}
+
+QList<SavedAlbum> CacheDatabase::savedAlbums() const
+{
+    QList<SavedAlbum> out;
+    if (!isOpen()) {
+        return out;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    if (q.exec(QStringLiteral(
+            "SELECT browse_id, playlist_id, title, artist, artist_browse_id, subtitle, year, thumbnail_url, is_explicit, saved_at "
+            "FROM saved_albums ORDER BY saved_at DESC"))) {
+        while (q.next()) {
+            SavedAlbum a;
+            a.browseId = q.value(0).toString();
+            a.playlistId = q.value(1).toString();
+            a.title = q.value(2).toString();
+            a.artist = q.value(3).toString();
+            a.artistBrowseId = q.value(4).toString();
+            a.subtitle = q.value(5).toString();
+            a.year = q.value(6).toString();
+            a.thumbnailUrl = q.value(7).toString();
+            a.isExplicit = q.value(8).toInt() != 0;
+            a.savedAt = q.value(9).toLongLong();
+            if (!a.browseId.isEmpty()) {
+                out.append(std::move(a));
+            }
+        }
+    }
+    return out;
+}
+
+bool CacheDatabase::isAlbumSaved(const QString &browseId) const
+{
+    if (!isOpen() || browseId.trimmed().isEmpty()) {
+        return false;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral("SELECT 1 FROM saved_albums WHERE browse_id = ? LIMIT 1"));
+    q.addBindValue(browseId.trimmed());
+    return q.exec() && q.next();
+}
+
+bool CacheDatabase::upsertDownload(const DownloadedTrack &download)
+{
+    if (!isOpen() || download.videoId.trimmed().isEmpty()) {
+        return false;
+    }
+    auto nn = [](const QString &s) { return s.isNull() ? QStringLiteral("") : s; };
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral(
+        "INSERT OR REPLACE INTO downloaded_tracks"
+        "(video_id, track_json, file_path, artwork_path, file_size_bytes, status, error_message, downloaded_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"));
+    q.addBindValue(nn(download.videoId.trimmed()));
+    q.addBindValue(QString::fromUtf8(QJsonDocument(download.track.toJson()).toJson(QJsonDocument::Compact)));
+    q.addBindValue(nn(download.filePath));
+    q.addBindValue(nn(download.artworkPath));
+    q.addBindValue(download.fileSizeBytes);
+    q.addBindValue(nn(download.status.trimmed()));
+    q.addBindValue(nn(download.errorMessage));
+    q.addBindValue(download.downloadedAt > 0 ? download.downloadedAt : QDateTime::currentSecsSinceEpoch());
+    return q.exec();
+}
+
+bool CacheDatabase::removeDownload(const QString &videoId)
+{
+    if (!isOpen() || videoId.trimmed().isEmpty()) {
+        return false;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral("DELETE FROM downloaded_tracks WHERE video_id = ?"));
+    q.addBindValue(videoId.trimmed());
+    return q.exec();
+}
+
+std::optional<DownloadedTrack> CacheDatabase::downloadedTrack(const QString &videoId) const
+{
+    if (!isOpen() || videoId.trimmed().isEmpty()) {
+        return std::nullopt;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.prepare(QStringLiteral(
+        "SELECT video_id, track_json, file_path, artwork_path, file_size_bytes, status, error_message, downloaded_at "
+        "FROM downloaded_tracks WHERE video_id = ?"));
+    q.addBindValue(videoId.trimmed());
+    if (q.exec() && q.next()) {
+        DownloadedTrack d;
+        d.videoId = q.value(0).toString();
+        d.track = TrackItem::fromJson(QJsonDocument::fromJson(q.value(1).toString().toUtf8()).object());
+        d.filePath = q.value(2).toString();
+        d.artworkPath = q.value(3).toString();
+        d.fileSizeBytes = q.value(4).toLongLong();
+        d.status = q.value(5).toString();
+        d.errorMessage = q.value(6).toString();
+        d.downloadedAt = q.value(7).toLongLong();
+        return d;
+    }
+    return std::nullopt;
+}
+
+QList<DownloadedTrack> CacheDatabase::allDownloads() const
+{
+    QList<DownloadedTrack> out;
+    if (!isOpen()) {
+        return out;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    if (q.exec(QStringLiteral(
+            "SELECT video_id, track_json, file_path, artwork_path, file_size_bytes, status, error_message, downloaded_at "
+            "FROM downloaded_tracks ORDER BY downloaded_at DESC"))) {
+        while (q.next()) {
+            DownloadedTrack d;
+            d.videoId = q.value(0).toString();
+            d.track = TrackItem::fromJson(QJsonDocument::fromJson(q.value(1).toString().toUtf8()).object());
+            d.filePath = q.value(2).toString();
+            d.artworkPath = q.value(3).toString();
+            d.fileSizeBytes = q.value(4).toLongLong();
+            d.status = q.value(5).toString();
+            d.errorMessage = q.value(6).toString();
+            d.downloadedAt = q.value(7).toLongLong();
+            if (!d.videoId.isEmpty()) {
+                out.append(std::move(d));
+            }
+        }
+    }
+    return out;
+}
+
+void CacheDatabase::clearDownloads()
+{
+    if (!isOpen()) {
+        return;
+    }
+    QSqlQuery q(QSqlDatabase::database(m_connectionName));
+    q.exec(QStringLiteral("DELETE FROM downloaded_tracks"));
 }
 
 } // namespace KytMusic

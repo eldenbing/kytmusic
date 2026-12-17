@@ -685,6 +685,10 @@ Item {
                             }
 
                             ListView {
+                                id: queueList
+                                property int draggingIndex: -1
+                                property int dropTargetIndex: -1
+                                interactive: draggingIndex < 0
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 clip: true
@@ -734,10 +738,25 @@ Item {
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: Theme.radiusCard
+                                        opacity: (queueList.draggingIndex === qRow.queueIndex && queueList.draggingIndex >= 0) ? 0.55 : 1.0
                                         color: qRow.isCurrent
                                                ? Theme.accentSubtle
                                                : (qRow.isRowHovered ? Theme.hoverOverlay : "transparent")
                                         Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    Rectangle {
+                                        visible: queueList.draggingIndex >= 0
+                                                 && queueList.dropTargetIndex === qRow.queueIndex
+                                                 && queueList.draggingIndex !== queueList.dropTargetIndex
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: queueList.dropTargetIndex < queueList.draggingIndex ? parent.top : undefined
+                                        anchors.bottom: queueList.dropTargetIndex > queueList.draggingIndex ? parent.bottom : undefined
+                                        height: 2
+                                        radius: 1
+                                        color: Theme.accent
+                                        z: 5
                                     }
 
                                     MouseArea {
@@ -753,6 +772,54 @@ Item {
                                         anchors.margins: Theme.px(8)
                                         z: 1
                                         spacing: Theme.px(10)
+
+                                        Item {
+                                            Layout.preferredWidth: Theme.px(20)
+                                            Layout.preferredHeight: Theme.px(32)
+                                            Layout.alignment: Qt.AlignVCenter
+
+                                            Kirigami.Icon {
+                                                anchors.centerIn: parent
+                                                width: Theme.iconSm
+                                                height: Theme.iconSm
+                                                source: "drag-surface"
+                                                color: qGripMouse.containsMouse || qGripMouse.pressed ? Theme.textPrimary : Theme.textMuted
+                                            }
+
+                                            MouseArea {
+                                                id: qGripMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                preventStealing: true
+                                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                                onPressed: {
+                                                    queueList.draggingIndex = qRow.queueIndex
+                                                    queueList.dropTargetIndex = qRow.queueIndex
+                                                }
+                                                onPositionChanged: function(mouse) {
+                                                    if (!pressed || queueList.draggingIndex < 0) return
+                                                    const pt = qGripMouse.mapToItem(queueList.contentItem, mouse.x, mouse.y)
+                                                    const clampedY = Math.max(0, Math.min(queueList.contentHeight - 1, pt.y))
+                                                    const target = queueList.indexAt(10, clampedY)
+                                                    if (target >= 0) {
+                                                        queueList.dropTargetIndex = target
+                                                    }
+                                                }
+                                                onReleased: {
+                                                    const from = queueList.draggingIndex
+                                                    const to = queueList.dropTargetIndex
+                                                    queueList.draggingIndex = -1
+                                                    queueList.dropTargetIndex = -1
+                                                    if (from >= 0 && to >= 0 && from !== to) {
+                                                        queueManager.move(from, to)
+                                                    }
+                                                }
+                                                onCanceled: {
+                                                    queueList.draggingIndex = -1
+                                                    queueList.dropTargetIndex = -1
+                                                }
+                                            }
+                                        }
 
                                         RoundedImage {
                                             Layout.preferredWidth: Theme.px(38)

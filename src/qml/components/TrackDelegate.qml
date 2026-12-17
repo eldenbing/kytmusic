@@ -10,9 +10,18 @@ Item {
     required property int trackIndex
     required property var trackData
     property bool showRemoveFromPlaylist: false
+    property bool showDragHandle: false
+    property int dragSourceIndex: -1
+    property int dragTargetIndex: -1
     property bool isActiveTrack: false
 
     readonly property bool isRowHovered: rowHover.hovered && Theme.hoveredTrackDelegate === root
+    readonly property string downloadStatus: (downloadManager.revision >= 0 && (trackData.videoId || "").length > 0)
+                                             ? downloadManager.statusFor(trackData.videoId)
+                                             : ""
+    readonly property double downloadProgress: (downloadManager.revision >= 0 && (trackData.videoId || "").length > 0)
+                                               ? downloadManager.progressFor(trackData.videoId)
+                                               : 0.0
 
     signal playRequested(int index)
     signal playNextRequested(var track)
@@ -25,6 +34,10 @@ Item {
     signal openAlbumRequested(string browseId)
     signal toggleLikeRequested(var track)
     signal copyLinkRequested(string videoId)
+    signal dragHandlePressed(int index)
+    signal dragHandleMoved(real localY)
+    signal dragHandleReleased()
+    signal dragHandleCanceled()
 
     implicitHeight: Math.max(Theme.trackRowHeight, rowContent.implicitHeight + Theme.px(12))
 
@@ -61,10 +74,25 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusNav
+        opacity: (root.dragSourceIndex === root.trackIndex && root.dragSourceIndex >= 0) ? 0.55 : 1.0
         color: root.isActiveTrack
                ? Theme.accentSubtle
                : (root.isRowHovered ? Theme.hoverOverlay : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.durFast } }
+    }
+
+    Rectangle {
+        visible: root.dragSourceIndex >= 0
+                 && root.dragTargetIndex === root.trackIndex
+                 && root.dragSourceIndex !== root.dragTargetIndex
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: root.dragTargetIndex < root.dragSourceIndex ? parent.top : undefined
+        anchors.bottom: root.dragTargetIndex > root.dragSourceIndex ? parent.bottom : undefined
+        height: 2
+        radius: 1
+        color: Theme.accent
+        z: 5
     }
 
     function openContextMenu() {
@@ -101,6 +129,38 @@ Item {
         anchors.bottomMargin: Theme.px(6)
         z: 1
         spacing: Theme.px(12)
+
+        Item {
+            visible: root.showDragHandle
+            Layout.preferredWidth: Theme.px(22)
+            Layout.preferredHeight: Theme.px(32)
+            Layout.alignment: Qt.AlignVCenter
+
+            Kirigami.Icon {
+                anchors.centerIn: parent
+                width: Theme.iconSm
+                height: Theme.iconSm
+                source: "drag-surface"
+                color: dragGripMouse.containsMouse || dragGripMouse.pressed ? Theme.textPrimary : Theme.textMuted
+            }
+
+            MouseArea {
+                id: dragGripMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                onPressed: root.dragHandlePressed(root.trackIndex)
+                onPositionChanged: function(mouse) {
+                    if (pressed && root.ListView.view) {
+                        const pt = dragGripMouse.mapToItem(root.ListView.view.contentItem, mouse.x, mouse.y)
+                        root.dragHandleMoved(pt.y)
+                    }
+                }
+                onReleased: root.dragHandleReleased()
+                onCanceled: root.dragHandleCanceled()
+            }
+        }
 
         Item {
             Layout.preferredWidth: Theme.px(26)
@@ -172,6 +232,45 @@ Item {
                         font.weight: Font.Bold
                         font.pixelSize: Theme.px(10)
                     }
+                }
+
+                Rectangle {
+                    visible: root.downloadStatus === "completed"
+                             || root.downloadStatus === "downloading"
+                             || root.downloadStatus === "queued"
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: Theme.radiusPill
+                    color: root.downloadStatus === "completed" ? Theme.accentSubtle : Theme.glassElevated
+                    implicitWidth: dlBadgeRow.implicitWidth + Theme.px(10)
+                    implicitHeight: Theme.px(18)
+
+                    RowLayout {
+                        id: dlBadgeRow
+                        anchors.centerIn: parent
+                        spacing: 3
+
+                        Kirigami.Icon {
+                            source: "download"
+                            Layout.preferredWidth: Theme.px(11)
+                            Layout.preferredHeight: Theme.px(11)
+                            color: root.downloadStatus === "completed" ? Theme.accent : Theme.textSecondary
+                        }
+
+                        Controls.Label {
+                            visible: root.downloadStatus === "downloading" || root.downloadStatus === "queued"
+                            text: root.downloadStatus === "queued"
+                                  ? i18n("Queued")
+                                  : (Math.round(root.downloadProgress * 100) + "%")
+                            color: Theme.textSecondary
+                            font.pixelSize: Theme.px(9)
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    Controls.ToolTip.text: root.downloadStatus === "completed"
+                                           ? i18n("Downloaded for offline playback")
+                                           : i18n("Downloading…")
+                    Controls.ToolTip.visible: false
                 }
             }
 
@@ -292,6 +391,25 @@ Item {
                 text: i18n("Switch Version…")
                 icon.name: "view-refresh"
                 onTriggered: root.switchVersionRequested(root.trackData)
+            }
+            Controls.MenuItem {
+                text: root.downloadStatus === "completed"
+                      ? i18n("Remove Download")
+                      : ((root.downloadStatus === "downloading" || root.downloadStatus === "queued")
+                         ? i18n("Cancel Download")
+                         : i18n("Download for Offline"))
+                icon.name: root.downloadStatus === "completed" || root.downloadStatus === "downloading" || root.downloadStatus === "queued"
+                           ? "edit-delete"
+                           : "download"
+                onTriggered: {
+                    if (root.downloadStatus === "completed"
+                            || root.downloadStatus === "downloading"
+                            || root.downloadStatus === "queued") {
+                        downloadManager.removeDownload(root.trackData.videoId || "")
+                    } else {
+                        downloadManager.downloadTrack(root.trackData)
+                    }
+                }
             }
             Controls.MenuSeparator {}
             Controls.MenuItem {

@@ -1734,6 +1734,25 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
 
     const QJsonObject contContents = root.value(QStringLiteral("continuationContents")).toObject();
     if (!contContents.isEmpty()) {
+        if (contContents.contains(QStringLiteral("gridContinuation"))) {
+            const QJsonObject gridCont = contContents.value(QStringLiteral("gridContinuation")).toObject();
+            if (detail.continuation.isEmpty()) {
+                detail.continuation = extractContinuationFromArray(gridCont.value(QStringLiteral("continuations")).toArray());
+            }
+            HomeShelf shelf;
+            for (const auto &itemVal : gridCont.value(QStringLiteral("items")).toArray()) {
+                const QJsonObject itemObj = itemVal.toObject();
+                if (itemObj.contains(QStringLiteral("musicTwoRowItemRenderer"))) {
+                    shelf.items.append(parseTwoRowItem(itemObj.value(QStringLiteral("musicTwoRowItemRenderer")).toObject()));
+                } else if (itemObj.contains(QStringLiteral("musicNavigationButtonRenderer"))) {
+                    shelf.items.append(parseNavigationButton(itemObj.value(QStringLiteral("musicNavigationButtonRenderer")).toObject()));
+                }
+            }
+            deduplicateShelfItemsPreferExplicit(shelf.items);
+            if (!shelf.items.isEmpty()) {
+                detail.shelves.append(std::move(shelf));
+            }
+        }
         const QJsonObject plCont = contContents.contains(QStringLiteral("musicPlaylistShelfContinuation"))
                                        ? contContents.value(QStringLiteral("musicPlaylistShelfContinuation")).toObject()
                                        : contContents.value(QStringLiteral("musicShelfContinuation")).toObject();
@@ -1812,6 +1831,9 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
         } else if (obj.contains(QStringLiteral("gridRenderer"))) {
             HomeShelf shelf;
             const QJsonObject grid = obj.value(QStringLiteral("gridRenderer")).toObject();
+            if (detail.continuation.isEmpty()) {
+                detail.continuation = extractContinuationFromArray(grid.value(QStringLiteral("continuations")).toArray());
+            }
             for (const auto &itemVal : grid.value(QStringLiteral("items")).toArray()) {
                 const QJsonObject itemObj = itemVal.toObject();
                 if (itemObj.contains(QStringLiteral("musicTwoRowItemRenderer"))) {
