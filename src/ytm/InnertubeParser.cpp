@@ -871,6 +871,45 @@ TrackItem parsePlaylistPanelVideo(const QJsonObject &renderer)
         const QString shortByline = InnertubeParser::extractRunText(renderer.value(QStringLiteral("shortBylineText")).toObject());
         if (!shortByline.isEmpty()) {
             track.artists.append(ArtistRef{shortByline, QString()});
+        } else if (!plainParts.isEmpty()) {
+            static const QRegularExpression yearOnlyRe(QStringLiteral(R"(^\d{4}$)"));
+            if (!yearOnlyRe.match(plainParts.first().trimmed()).hasMatch()) {
+                track.artists.append(ArtistRef{plainParts.first().trimmed(), QString()});
+            }
+        }
+    }
+
+    const QJsonArray menuItems = renderer.value(QStringLiteral("menu"))
+                                     .toObject()
+                                     .value(QStringLiteral("menuRenderer"))
+                                     .toObject()
+                                     .value(QStringLiteral("items"))
+                                     .toArray();
+    for (const auto &itemVal : menuItems) {
+        const QJsonObject browseEp = itemVal.toObject()
+                                         .value(QStringLiteral("menuNavigationItemRenderer"))
+                                         .toObject()
+                                         .value(QStringLiteral("navigationEndpoint"))
+                                         .toObject()
+                                         .value(QStringLiteral("browseEndpoint"))
+                                         .toObject();
+        const QString browseId = browseEp.value(QStringLiteral("browseId")).toString();
+        if (browseId.isEmpty()) {
+            continue;
+        }
+        const QString pageType = browseEp.value(QStringLiteral("browseEndpointContextSupportedConfigs"))
+                                     .toObject()
+                                     .value(QStringLiteral("browseEndpointContextMusicConfig"))
+                                     .toObject()
+                                     .value(QStringLiteral("pageType"))
+                                     .toString();
+        if (track.album.browseId.isEmpty()
+            && (pageType == QStringLiteral("MUSIC_PAGE_TYPE_ALBUM")
+                || browseId.startsWith(QStringLiteral("MPREb_")))) {
+            track.album.browseId = browseId;
+        } else if (!track.artists.isEmpty() && track.artists.first().browseId.isEmpty()
+                   && pageType == QStringLiteral("MUSIC_PAGE_TYPE_ARTIST")) {
+            track.artists[0].browseId = browseId;
         }
     }
     return track;
@@ -1217,6 +1256,140 @@ void routeSearchShelf(const HomeShelf &shelf, SearchResultsData &results)
     results.shelves.append(shelf);
 }
 
+QString extractWatchMusicVideoType(const QJsonObject &rli)
+{
+    const QJsonObject playNav = rli.value(QStringLiteral("overlay"))
+                                    .toObject()
+                                    .value(QStringLiteral("musicItemThumbnailOverlayRenderer"))
+                                    .toObject()
+                                    .value(QStringLiteral("content"))
+                                    .toObject()
+                                    .value(QStringLiteral("musicPlayButtonRenderer"))
+                                    .toObject()
+                                    .value(QStringLiteral("playNavigationEndpoint"))
+                                    .toObject();
+    QJsonObject watchEp = playNav.value(QStringLiteral("watchEndpoint")).toObject();
+    if (watchEp.isEmpty()) {
+        const QJsonArray col0Runs = rli.value(QStringLiteral("flexColumns")).toArray().first().toObject()
+                                        .value(QStringLiteral("musicResponsiveListItemFlexColumnRenderer")).toObject()
+                                        .value(QStringLiteral("text")).toObject()
+                                        .value(QStringLiteral("runs")).toArray();
+        if (!col0Runs.isEmpty()) {
+            watchEp = col0Runs.first().toObject()
+                          .value(QStringLiteral("navigationEndpoint")).toObject()
+                          .value(QStringLiteral("watchEndpoint")).toObject();
+        }
+    }
+    return watchEp.value(QStringLiteral("watchEndpointMusicSupportedConfigs"))
+        .toObject()
+        .value(QStringLiteral("watchEndpointMusicConfig"))
+        .toObject()
+        .value(QStringLiteral("musicVideoType"))
+        .toString();
+}
+
+QPair<QString, QString> extractPrimaryBrowseEndpoint(const QJsonObject &rli)
+{
+    QJsonObject browseEp = rli.value(QStringLiteral("navigationEndpoint"))
+                               .toObject()
+                               .value(QStringLiteral("browseEndpoint"))
+                               .toObject();
+    if (browseEp.isEmpty()) {
+        const QJsonArray col0Runs = rli.value(QStringLiteral("flexColumns")).toArray().first().toObject()
+                                        .value(QStringLiteral("musicResponsiveListItemFlexColumnRenderer")).toObject()
+                                        .value(QStringLiteral("text")).toObject()
+                                        .value(QStringLiteral("runs")).toArray();
+        if (!col0Runs.isEmpty()) {
+            browseEp = col0Runs.first().toObject()
+                           .value(QStringLiteral("navigationEndpoint")).toObject()
+                           .value(QStringLiteral("browseEndpoint")).toObject();
+        }
+    }
+    const QString browseId = browseEp.value(QStringLiteral("browseId")).toString();
+    const QString pageType = browseEp.value(QStringLiteral("browseEndpointContextSupportedConfigs"))
+                                 .toObject()
+                                 .value(QStringLiteral("browseEndpointContextMusicConfig"))
+                                 .toObject()
+                                 .value(QStringLiteral("pageType"))
+                                 .toString();
+    return {pageType, browseId};
+}
+
+QString extractResponsiveSubtitleKindTag(const QJsonObject &rli)
+{
+    const QJsonArray flexCols = rli.value(QStringLiteral("flexColumns")).toArray();
+    if (flexCols.size() < 2) {
+        return QString();
+    }
+    const QJsonArray runs = flexCols.at(1).toObject()
+                                .value(QStringLiteral("musicResponsiveListItemFlexColumnRenderer")).toObject()
+                                .value(QStringLiteral("text")).toObject()
+                                .value(QStringLiteral("runs")).toArray();
+    if (runs.isEmpty()) {
+        return QString();
+    }
+    return runs.first().toObject().value(QStringLiteral("text")).toString().trimmed().toLower();
+}
+
+bool isPodcastSearchItem(const QString &musicVideoType,
+                         const QString &pageType,
+                         const QString &browseId,
+                         const QString &subtitleTag)
+{
+    return musicVideoType == QStringLiteral("MUSIC_VIDEO_TYPE_PODCAST_EPISODE")
+           || pageType == QStringLiteral("MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE")
+           || browseId.startsWith(QStringLiteral("MPSP"))
+           || subtitleTag == QStringLiteral("episode")
+           || subtitleTag == QStringLiteral("podcast");
+}
+
+ShelfItem parseMusicCardShelfTopItem(const QJsonObject &card)
+{
+    ShelfItem top;
+    top.title = InnertubeParser::extractRunText(card.value(QStringLiteral("title")).toObject());
+    top.subtitle = InnertubeParser::extractRunText(card.value(QStringLiteral("subtitle")).toObject());
+    top.thumbnailUrl = bestThumbnailUrl(card.value(QStringLiteral("thumbnail")).toObject());
+    top.isExplicit = hasExplicitBadge(card.value(QStringLiteral("subtitleBadges")).toArray())
+                     || hasExplicitBadge(card.value(QStringLiteral("badges")).toArray());
+    QStringList topPlainParts;
+    parseRunsMetadata(card.value(QStringLiteral("subtitle")).toObject().value(QStringLiteral("runs")).toArray(),
+                      top.artists, top.album, top.durationSeconds, top.durationText, topPlainParts);
+
+    QJsonObject onTap = card.value(QStringLiteral("onTap")).toObject();
+    if (!onTap.contains(QStringLiteral("watchEndpoint")) && !onTap.contains(QStringLiteral("browseEndpoint"))) {
+        const QJsonArray titleRuns = card.value(QStringLiteral("title")).toObject().value(QStringLiteral("runs")).toArray();
+        if (!titleRuns.isEmpty()) {
+            onTap = titleRuns.first().toObject().value(QStringLiteral("navigationEndpoint")).toObject();
+        }
+    }
+    if (onTap.contains(QStringLiteral("watchEndpoint"))) {
+        const QJsonObject watchEp = onTap.value(QStringLiteral("watchEndpoint")).toObject();
+        top.kind = ShelfItem::Kind::Track;
+        top.videoId = watchEp.value(QStringLiteral("videoId")).toString();
+        top.playlistId = watchEp.value(QStringLiteral("playlistId")).toString();
+        const QString musicVideoType = watchEp.value(QStringLiteral("watchEndpointMusicSupportedConfigs"))
+                                           .toObject()
+                                           .value(QStringLiteral("watchEndpointMusicConfig"))
+                                           .toObject()
+                                           .value(QStringLiteral("musicVideoType"))
+                                           .toString();
+        top.isVideo = (musicVideoType == QStringLiteral("MUSIC_VIDEO_TYPE_OMV")
+                       || musicVideoType == QStringLiteral("MUSIC_VIDEO_TYPE_UGC"));
+    } else if (onTap.contains(QStringLiteral("browseEndpoint"))) {
+        const QJsonObject browseEp = onTap.value(QStringLiteral("browseEndpoint")).toObject();
+        top.browseId = browseEp.value(QStringLiteral("browseId")).toString();
+        top.params = browseEp.value(QStringLiteral("params")).toString();
+        const QString pageType = browseEp.value(QStringLiteral("browseEndpointContextSupportedConfigs"))
+                                     .toObject()
+                                     .value(QStringLiteral("browseEndpointContextMusicConfig"))
+                                     .toObject()
+                                     .value(QStringLiteral("pageType"))
+                                     .toString();
+        top.kind = kindFromPageType(pageType, top.browseId);
+    }
+    return top;
+}
+
 SearchResultsData InnertubeParser::parseSearch(const QJsonObject &root)
 {
     SearchResultsData results;
@@ -1278,64 +1451,120 @@ SearchResultsData InnertubeParser::parseSearch(const QJsonObject &root)
 
     results.continuation = extractContinuationFromArray(sectionList.value(QStringLiteral("continuations")).toArray());
 
+    QList<ShelfItem> flatAlbums;
+    QList<ShelfItem> flatArtists;
+    QList<ShelfItem> flatPlaylists;
+    QSet<QString> seenTrackIds;
+    QSet<QString> seenVideoIds;
+    QSet<QString> seenBrowseIds;
+
+    auto appendUniqueTrack = [&results, &seenTrackIds, &seenVideoIds](TrackItem t) {
+        if (!t.isValid()) {
+            return;
+        }
+        if (t.isVideo) {
+            if (!seenVideoIds.contains(t.videoId)) {
+                seenVideoIds.insert(t.videoId);
+                results.videoTracks.append(std::move(t));
+            }
+        } else {
+            if (!seenTrackIds.contains(t.videoId)) {
+                seenTrackIds.insert(t.videoId);
+                results.tracks.append(std::move(t));
+            }
+        }
+    };
+
+    auto classifyFlatItem = [&](const ShelfItem &item,
+                                const QString &pageType,
+                                const QString &subtitleTag) {
+        if (pageType == QStringLiteral("MUSIC_PAGE_TYPE_USER_CHANNEL")
+            || subtitleTag == QStringLiteral("profile")) {
+            return;
+        }
+        if (item.kind == ShelfItem::Kind::Album) {
+            if (item.browseId.isEmpty() || !seenBrowseIds.contains(item.browseId)) {
+                if (!item.browseId.isEmpty()) {
+                    seenBrowseIds.insert(item.browseId);
+                }
+                flatAlbums.append(item);
+            }
+            return;
+        }
+        if (item.kind == ShelfItem::Kind::Artist) {
+            if (item.browseId.isEmpty() || !seenBrowseIds.contains(item.browseId)) {
+                if (!item.browseId.isEmpty()) {
+                    seenBrowseIds.insert(item.browseId);
+                }
+                flatArtists.append(item);
+            }
+            return;
+        }
+        if (item.kind == ShelfItem::Kind::Playlist) {
+            if (item.browseId.isEmpty() || !seenBrowseIds.contains(item.browseId)) {
+                if (!item.browseId.isEmpty()) {
+                    seenBrowseIds.insert(item.browseId);
+                }
+                flatPlaylists.append(item);
+            }
+            return;
+        }
+        if (item.kind == ShelfItem::Kind::Track || !item.videoId.isEmpty()) {
+            TrackItem t = item.toTrackItem();
+            if (subtitleTag == QStringLiteral("video")) {
+                t.isVideo = true;
+            }
+            appendUniqueTrack(std::move(t));
+        }
+    };
+
+    auto classifyFlatResponsiveItem = [&](const QJsonObject &rli) {
+        const QString musicVideoType = extractWatchMusicVideoType(rli);
+        const auto [pageType, browseId] = extractPrimaryBrowseEndpoint(rli);
+        const QString subtitleTag = extractResponsiveSubtitleKindTag(rli);
+        if (isPodcastSearchItem(musicVideoType, pageType, browseId, subtitleTag)) {
+            return;
+        }
+        const ShelfItem item = parseResponsiveListItem(rli);
+        if (pageType == QStringLiteral("MUSIC_PAGE_TYPE_USER_CHANNEL")
+            || subtitleTag == QStringLiteral("profile")) {
+            return;
+        }
+        if (item.kind == ShelfItem::Kind::Track
+            || (item.kind == ShelfItem::Kind::Unknown && !item.videoId.isEmpty())) {
+            TrackItem t = trackFromResponsiveListItem(rli);
+            if (subtitleTag == QStringLiteral("video")) {
+                t.isVideo = true;
+            }
+            appendUniqueTrack(std::move(t));
+            return;
+        }
+        classifyFlatItem(item, pageType, subtitleTag);
+    };
+
+    auto handleCardShelf = [&](const QJsonObject &card) {
+        ShelfItem top = parseMusicCardShelfTopItem(card);
+        if (!top.title.isEmpty()) {
+            if (!results.hasTopResult) {
+                results.topResult = std::move(top);
+                results.hasTopResult = true;
+            } else {
+                classifyFlatItem(top, QString(), QString());
+            }
+        }
+        for (const auto &cVal : card.value(QStringLiteral("contents")).toArray()) {
+            const QJsonObject cObj = cVal.toObject();
+            if (cObj.contains(QStringLiteral("musicResponsiveListItemRenderer"))) {
+                classifyFlatResponsiveItem(
+                    cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject());
+            }
+        }
+    };
+
     for (const auto &val : sectionList.value(QStringLiteral("contents")).toArray()) {
         const QJsonObject obj = val.toObject();
         if (obj.contains(QStringLiteral("musicCardShelfRenderer"))) {
-            const QJsonObject card = obj.value(QStringLiteral("musicCardShelfRenderer")).toObject();
-            ShelfItem top;
-            top.title = extractRunText(card.value(QStringLiteral("title")).toObject());
-            top.subtitle = extractRunText(card.value(QStringLiteral("subtitle")).toObject());
-            top.thumbnailUrl = bestThumbnailUrl(card.value(QStringLiteral("thumbnail")).toObject());
-            top.isExplicit = hasExplicitBadge(card.value(QStringLiteral("subtitleBadges")).toArray())
-                             || hasExplicitBadge(card.value(QStringLiteral("badges")).toArray());
-            QStringList topPlainParts;
-            parseRunsMetadata(card.value(QStringLiteral("subtitle")).toObject().value(QStringLiteral("runs")).toArray(),
-                              top.artists, top.album, top.durationSeconds, top.durationText, topPlainParts);
-
-            QJsonObject onTap = card.value(QStringLiteral("onTap")).toObject();
-            if (!onTap.contains(QStringLiteral("watchEndpoint")) && !onTap.contains(QStringLiteral("browseEndpoint"))) {
-                const QJsonArray titleRuns = card.value(QStringLiteral("title")).toObject().value(QStringLiteral("runs")).toArray();
-                if (!titleRuns.isEmpty()) {
-                    onTap = titleRuns.first().toObject().value(QStringLiteral("navigationEndpoint")).toObject();
-                }
-            }
-            if (onTap.contains(QStringLiteral("watchEndpoint"))) {
-                const QJsonObject watchEp = onTap.value(QStringLiteral("watchEndpoint")).toObject();
-                top.kind = ShelfItem::Kind::Track;
-                top.videoId = watchEp.value(QStringLiteral("videoId")).toString();
-                top.playlistId = watchEp.value(QStringLiteral("playlistId")).toString();
-                const QString musicVideoType = watchEp.value(QStringLiteral("watchEndpointMusicSupportedConfigs"))
-                                                   .toObject()
-                                                   .value(QStringLiteral("watchEndpointMusicConfig"))
-                                                   .toObject()
-                                                   .value(QStringLiteral("musicVideoType"))
-                                                   .toString();
-                top.isVideo = (musicVideoType == QStringLiteral("MUSIC_VIDEO_TYPE_OMV")
-                               || musicVideoType == QStringLiteral("MUSIC_VIDEO_TYPE_UGC"));
-            } else if (onTap.contains(QStringLiteral("browseEndpoint"))) {
-                const QJsonObject browseEp = onTap.value(QStringLiteral("browseEndpoint")).toObject();
-                top.browseId = browseEp.value(QStringLiteral("browseId")).toString();
-                top.params = browseEp.value(QStringLiteral("params")).toString();
-                const QString pageType = browseEp.value(QStringLiteral("browseEndpointContextSupportedConfigs"))
-                                             .toObject()
-                                             .value(QStringLiteral("browseEndpointContextMusicConfig"))
-                                             .toObject()
-                                             .value(QStringLiteral("pageType"))
-                                             .toString();
-                top.kind = kindFromPageType(pageType, top.browseId);
-            }
-            if (!top.title.isEmpty()) {
-                results.topResult = std::move(top);
-                results.hasTopResult = true;
-            }
-            // Card shelf may also contain nested contents
-            for (const auto &cVal : card.value(QStringLiteral("contents")).toArray()) {
-                const QJsonObject cObj = cVal.toObject();
-                if (cObj.contains(QStringLiteral("musicResponsiveListItemRenderer"))) {
-                    results.tracks.append(trackFromResponsiveListItem(
-                        cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject()));
-                }
-            }
+            handleCardShelf(obj.value(QStringLiteral("musicCardShelfRenderer")).toObject());
         } else if (obj.contains(QStringLiteral("musicShelfRenderer"))) {
             const QJsonObject shelfObj = obj.value(QStringLiteral("musicShelfRenderer")).toObject();
             if (results.continuation.isEmpty()) {
@@ -1343,8 +1572,50 @@ SearchResultsData InnertubeParser::parseSearch(const QJsonObject &root)
             }
             HomeShelf shelf = parseMusicShelf(shelfObj);
             routeSearchShelf(shelf, results);
+        } else if (obj.contains(QStringLiteral("itemSectionRenderer"))) {
+            const QJsonObject itemSection = obj.value(QStringLiteral("itemSectionRenderer")).toObject();
+            for (const auto &innerVal : itemSection.value(QStringLiteral("contents")).toArray()) {
+                const QJsonObject inner = innerVal.toObject();
+                if (inner.contains(QStringLiteral("musicResponsiveListItemRenderer"))) {
+                    classifyFlatResponsiveItem(
+                        inner.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject());
+                } else if (inner.contains(QStringLiteral("musicShelfRenderer"))) {
+                    const QJsonObject shelfObj = inner.value(QStringLiteral("musicShelfRenderer")).toObject();
+                    if (results.continuation.isEmpty()) {
+                        results.continuation = extractContinuationFromArray(shelfObj.value(QStringLiteral("continuations")).toArray());
+                    }
+                    HomeShelf shelf = parseMusicShelf(shelfObj);
+                    routeSearchShelf(shelf, results);
+                } else if (inner.contains(QStringLiteral("musicCardShelfRenderer"))) {
+                    handleCardShelf(inner.value(QStringLiteral("musicCardShelfRenderer")).toObject());
+                } else if (inner.contains(QStringLiteral("continuationItemRenderer")) && results.continuation.isEmpty()) {
+                    results.continuation = inner.value(QStringLiteral("continuationItemRenderer"))
+                                               .toObject()
+                                               .value(QStringLiteral("continuationEndpoint"))
+                                               .toObject()
+                                               .value(QStringLiteral("continuationCommand"))
+                                               .toObject()
+                                               .value(QStringLiteral("token"))
+                                               .toString();
+                }
+            }
         }
     }
+
+    auto appendFlatShelf = [&results](const QString &title, QList<ShelfItem> &items) {
+        if (items.isEmpty()) {
+            return;
+        }
+        deduplicateShelfItemsPreferExplicit(items);
+        HomeShelf shelf;
+        shelf.title = title;
+        shelf.isTrackShelf = false;
+        shelf.items = std::move(items);
+        results.shelves.append(std::move(shelf));
+    };
+    appendFlatShelf(QStringLiteral("Albums"), flatAlbums);
+    appendFlatShelf(QStringLiteral("Artists"), flatArtists);
+    appendFlatShelf(QStringLiteral("Playlists"), flatPlaylists);
 
     deduplicateTracksPreferExplicit(results.tracks);
     std::stable_partition(results.tracks.begin(), results.tracks.end(),
@@ -1531,8 +1802,43 @@ QList<TrackItem> InnertubeParser::parseSearchAllTracks(const QJsonObject &root)
             for (const auto &cVal : shelf.value(QStringLiteral("contents")).toArray()) {
                 const QJsonObject cObj = cVal.toObject();
                 if (cObj.contains(QStringLiteral("musicResponsiveListItemRenderer"))) {
-                    appendUnique(trackFromResponsiveListItem(
-                        cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject()));
+                    const QJsonObject rli = cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
+                    const QString mvType = extractWatchMusicVideoType(rli);
+                    const auto [pageType, browseId] = extractPrimaryBrowseEndpoint(rli);
+                    if (!isPodcastSearchItem(mvType, pageType, browseId, extractResponsiveSubtitleKindTag(rli))) {
+                        appendUnique(trackFromResponsiveListItem(rli));
+                    }
+                }
+            }
+        } else if (obj.contains(QStringLiteral("itemSectionRenderer"))) {
+            const QJsonObject itemSection = obj.value(QStringLiteral("itemSectionRenderer")).toObject();
+            for (const auto &innerVal : itemSection.value(QStringLiteral("contents")).toArray()) {
+                const QJsonObject inner = innerVal.toObject();
+                if (inner.contains(QStringLiteral("musicResponsiveListItemRenderer"))) {
+                    const QJsonObject rli = inner.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
+                    const QString mvType = extractWatchMusicVideoType(rli);
+                    const auto [pageType, browseId] = extractPrimaryBrowseEndpoint(rli);
+                    const QString subTag = extractResponsiveSubtitleKindTag(rli);
+                    if (!isPodcastSearchItem(mvType, pageType, browseId, subTag)) {
+                        TrackItem t = trackFromResponsiveListItem(rli);
+                        if (subTag == QStringLiteral("video")) {
+                            t.isVideo = true;
+                        }
+                        appendUnique(std::move(t));
+                    }
+                } else if (inner.contains(QStringLiteral("musicShelfRenderer"))) {
+                    const QJsonObject shelf = inner.value(QStringLiteral("musicShelfRenderer")).toObject();
+                    for (const auto &cVal : shelf.value(QStringLiteral("contents")).toArray()) {
+                        const QJsonObject cObj = cVal.toObject();
+                        if (cObj.contains(QStringLiteral("musicResponsiveListItemRenderer"))) {
+                            const QJsonObject rli = cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
+                            const QString mvType = extractWatchMusicVideoType(rli);
+                            const auto [pageType, browseId] = extractPrimaryBrowseEndpoint(rli);
+                            if (!isPodcastSearchItem(mvType, pageType, browseId, extractResponsiveSubtitleKindTag(rli))) {
+                                appendUnique(trackFromResponsiveListItem(rli));
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1395,6 +1395,257 @@ private slots:
         QCOMPARE(res.tracks.size(), 1);
         QCOMPARE(res.tracks.first().videoId, QStringLiteral("vid_cont_1"));
     }
+
+    void testParseFlatItemSectionSearchAndCardGuard()
+    {
+        auto wrapItemSection = [](const QJsonObject &innerObj) {
+            return QJsonObject{
+                {QStringLiteral("itemSectionRenderer"),
+                 QJsonObject{{QStringLiteral("contents"), QJsonArray{innerObj}}}},
+            };
+        };
+
+        auto makeRliTrack = [](const QString &title, const QString &kindTag, const QString &artist,
+                               const QString &videoId, const QString &mvType) {
+            return QJsonObject{
+                {QStringLiteral("musicResponsiveListItemRenderer"),
+                 QJsonObject{
+                     {QStringLiteral("overlay"),
+                      QJsonObject{{QStringLiteral("musicItemThumbnailOverlayRenderer"),
+                                   QJsonObject{{QStringLiteral("content"),
+                                                QJsonObject{{QStringLiteral("musicPlayButtonRenderer"),
+                                                             QJsonObject{{QStringLiteral("playNavigationEndpoint"),
+                                                                          QJsonObject{{QStringLiteral("watchEndpoint"),
+                                                                                       QJsonObject{
+                                                                                           {QStringLiteral("videoId"), videoId},
+                                                                                           {QStringLiteral("watchEndpointMusicSupportedConfigs"),
+                                                                                            QJsonObject{{QStringLiteral("watchEndpointMusicConfig"),
+                                                                                                         QJsonObject{{QStringLiteral("musicVideoType"), mvType}}}}},
+                                                                                       }}}}}}}}}}}},
+                     {QStringLiteral("flexColumns"),
+                      QJsonArray{
+                          QJsonObject{{QStringLiteral("musicResponsiveListItemFlexColumnRenderer"),
+                                       QJsonObject{{QStringLiteral("text"),
+                                                    QJsonObject{{QStringLiteral("runs"),
+                                                                 QJsonArray{QJsonObject{{QStringLiteral("text"), title}}}}}}}}},
+                          QJsonObject{{QStringLiteral("musicResponsiveListItemFlexColumnRenderer"),
+                                       QJsonObject{{QStringLiteral("text"),
+                                                    QJsonObject{{QStringLiteral("runs"),
+                                                                 QJsonArray{
+                                                                     QJsonObject{{QStringLiteral("text"), kindTag}},
+                                                                     QJsonObject{{QStringLiteral("text"), QStringLiteral(" • ")}},
+                                                                     QJsonObject{{QStringLiteral("text"), artist}},
+                                                                 }}}}}}},
+                      }},
+                 }},
+            };
+        };
+
+        auto makeRliBrowse = [](const QString &title, const QString &kindTag, const QString &subText,
+                                const QString &browseId, const QString &pageType) {
+            return QJsonObject{
+                {QStringLiteral("musicResponsiveListItemRenderer"),
+                 QJsonObject{
+                     {QStringLiteral("navigationEndpoint"),
+                      QJsonObject{{QStringLiteral("browseEndpoint"),
+                                   QJsonObject{
+                                       {QStringLiteral("browseId"), browseId},
+                                       {QStringLiteral("browseEndpointContextSupportedConfigs"),
+                                        QJsonObject{{QStringLiteral("browseEndpointContextMusicConfig"),
+                                                     QJsonObject{{QStringLiteral("pageType"), pageType}}}}},
+                                   }}}},
+                     {QStringLiteral("flexColumns"),
+                      QJsonArray{
+                          QJsonObject{{QStringLiteral("musicResponsiveListItemFlexColumnRenderer"),
+                                       QJsonObject{{QStringLiteral("text"),
+                                                    QJsonObject{{QStringLiteral("runs"),
+                                                                 QJsonArray{QJsonObject{{QStringLiteral("text"), title}}}}}}}}},
+                          QJsonObject{{QStringLiteral("musicResponsiveListItemFlexColumnRenderer"),
+                                       QJsonObject{{QStringLiteral("text"),
+                                                    QJsonObject{{QStringLiteral("runs"),
+                                                                 QJsonArray{
+                                                                     QJsonObject{{QStringLiteral("text"), kindTag}},
+                                                                     QJsonObject{{QStringLiteral("text"), QStringLiteral(" • ")}},
+                                                                     QJsonObject{{QStringLiteral("text"), subText}},
+                                                                 }}}}}}},
+                      }},
+                 }},
+            };
+        };
+
+        const QJsonObject aboutSection = wrapItemSection(QJsonObject{
+            {QStringLiteral("messageRenderer"), QJsonObject{{QStringLiteral("text"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("About these results")}}}}}}}},
+        });
+        const QJsonObject primaryCard{
+            {QStringLiteral("musicCardShelfRenderer"),
+             QJsonObject{
+                 {QStringLiteral("title"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Wake Up, Get Up, Get Out There")}}}}}},
+                 {QStringLiteral("subtitle"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Song • Lyn")}}}}}},
+                 {QStringLiteral("onTap"),
+                  QJsonObject{{QStringLiteral("watchEndpoint"),
+                               QJsonObject{
+                                   {QStringLiteral("videoId"), QStringLiteral("azNG-AU0eGg")},
+                                   {QStringLiteral("watchEndpointMusicSupportedConfigs"),
+                                    QJsonObject{{QStringLiteral("watchEndpointMusicConfig"),
+                                                 QJsonObject{{QStringLiteral("musicVideoType"), QStringLiteral("MUSIC_VIDEO_TYPE_ATV")}}}}},
+                               }}}},
+             }},
+        };
+        const QJsonObject secondaryCard{
+            {QStringLiteral("musicCardShelfRenderer"),
+             QJsonObject{
+                 {QStringLiteral("title"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Full Moon Full Life")}}}}}},
+                 {QStringLiteral("subtitle"), QJsonObject{{QStringLiteral("runs"), QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Song • Azumi Takahashi")}}}}}},
+                 {QStringLiteral("onTap"),
+                  QJsonObject{{QStringLiteral("watchEndpoint"),
+                               QJsonObject{
+                                   {QStringLiteral("videoId"), QStringLiteral("hWhgrA2dhrk")},
+                                   {QStringLiteral("watchEndpointMusicSupportedConfigs"),
+                                    QJsonObject{{QStringLiteral("watchEndpointMusicConfig"),
+                                                 QJsonObject{{QStringLiteral("musicVideoType"), QStringLiteral("MUSIC_VIDEO_TYPE_ATV")}}}}},
+                               }}}},
+             }},
+        };
+
+        const QJsonArray contents{
+            aboutSection,
+            primaryCard,
+            wrapItemSection(makeRliTrack(QStringLiteral("Last Surprise"), QStringLiteral("Song"), QStringLiteral("Lyn"), QStringLiteral("ZNGqBDRJgvo"), QStringLiteral("MUSIC_VIDEO_TYPE_ATV"))),
+            wrapItemSection(makeRliTrack(QStringLiteral("Persona 5 Opening"), QStringLiteral("Video"), QStringLiteral("MeriStation"), QStringLiteral("0jm8nnHqx80"), QStringLiteral("MUSIC_VIDEO_TYPE_UGC"))),
+            wrapItemSection(makeRliTrack(QStringLiteral("Morning Affirmations"), QStringLiteral("Episode"), QStringLiteral("Podcaster"), QStringLiteral("pod_ep_1"), QStringLiteral("MUSIC_VIDEO_TYPE_PODCAST_EPISODE"))),
+            wrapItemSection(makeRliBrowse(QStringLiteral("PERSONA5 ORIGINAL SOUNDTRACK"), QStringLiteral("Album"), QStringLiteral("ATLUS Sound Team"), QStringLiteral("MPREb_Zk6wFf5XJyi"), QStringLiteral("MUSIC_PAGE_TYPE_ALBUM"))),
+            wrapItemSection(makeRliBrowse(QStringLiteral("Lyn"), QStringLiteral("Artist"), QStringLiteral("64K subscribers"), QStringLiteral("UCJDvRiWvolEhRLPAVoOzGTA"), QStringLiteral("MUSIC_PAGE_TYPE_ARTIST"))),
+            wrapItemSection(makeRliBrowse(QStringLiteral("SomeUser"), QStringLiteral("Profile"), QStringLiteral("@someuser"), QStringLiteral("UC_user_channel_id"), QStringLiteral("MUSIC_PAGE_TYPE_USER_CHANNEL"))),
+            wrapItemSection(makeRliBrowse(QStringLiteral("PERSONA Series"), QStringLiteral("Playlist"), QStringLiteral("YouTube Music"), QStringLiteral("VLRDCLAK5uy_persona"), QStringLiteral("MUSIC_PAGE_TYPE_PLAYLIST"))),
+            wrapItemSection(makeRliBrowse(QStringLiteral("The Smugsy Show"), QStringLiteral("Podcast"), QStringLiteral("Smugsy"), QStringLiteral("MPSP_podcast_show"), QStringLiteral("MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"))),
+            secondaryCard,
+        };
+
+        const QJsonObject root{
+            {QStringLiteral("contents"),
+             QJsonObject{{QStringLiteral("tabbedSearchResultsRenderer"),
+                          QJsonObject{{QStringLiteral("tabs"),
+                                       QJsonArray{QJsonObject{{QStringLiteral("tabRenderer"),
+                                                               QJsonObject{
+                                                                   {QStringLiteral("selected"), true},
+                                                                   {QStringLiteral("content"),
+                                                                    QJsonObject{{QStringLiteral("sectionListRenderer"),
+                                                                                 QJsonObject{{QStringLiteral("contents"), contents}}}}},
+                                                               }}}}}}}}},
+        };
+
+        const SearchResultsData res = InnertubeParser::parseSearch(root);
+        QVERIFY(res.hasTopResult);
+        QCOMPARE(res.topResult.videoId, QStringLiteral("azNG-AU0eGg"));
+        QCOMPARE(res.topResult.title, QStringLiteral("Wake Up, Get Up, Get Out There"));
+
+        // Songs include Last Surprise + secondaryCard song (Full Moon Full Life), not podcast episode
+        QCOMPARE(res.tracks.size(), 2);
+        QCOMPARE(res.tracks.at(0).videoId, QStringLiteral("ZNGqBDRJgvo"));
+        QCOMPARE(res.tracks.at(1).videoId, QStringLiteral("hWhgrA2dhrk"));
+
+        // Videos include Persona 5 Opening
+        QCOMPARE(res.videoTracks.size(), 1);
+        QCOMPARE(res.videoTracks.first().videoId, QStringLiteral("0jm8nnHqx80"));
+        QVERIFY(res.videoTracks.first().isVideo);
+
+        // Shelves include Albums -> Artists (excluding Profile) -> Playlists (excluding Podcast show)
+        QCOMPARE(res.shelves.size(), 3);
+        QCOMPARE(res.shelves.at(0).title, QStringLiteral("Albums"));
+        QCOMPARE(res.shelves.at(0).items.size(), 1);
+        QCOMPARE(res.shelves.at(0).items.first().browseId, QStringLiteral("MPREb_Zk6wFf5XJyi"));
+        QCOMPARE(res.shelves.at(1).title, QStringLiteral("Artists"));
+        QCOMPARE(res.shelves.at(1).items.size(), 1);
+        QCOMPARE(res.shelves.at(1).items.first().browseId, QStringLiteral("UCJDvRiWvolEhRLPAVoOzGTA"));
+        QCOMPARE(res.shelves.at(2).title, QStringLiteral("Playlists"));
+        QCOMPARE(res.shelves.at(2).items.size(), 1);
+        QCOMPARE(res.shelves.at(2).items.first().browseId, QStringLiteral("VLRDCLAK5uy_persona"));
+
+        // parseSearchAllTracks also unwraps itemSectionRenderer and skips podcast episodes
+        const QList<TrackItem> allTracks = InnertubeParser::parseSearchAllTracks(root);
+        QCOMPARE(allTracks.size(), 4);
+        for (const TrackItem &t : allTracks) {
+            QVERIFY(t.videoId != QStringLiteral("pod_ep_1"));
+        }
+    }
+
+    void testParseNextPopulatesAlbumAndArtistFromMenuFallback()
+    {
+        const QByteArray nextRaw = R"json({
+          "contents": {
+            "singleColumnMusicWatchNextResultsRenderer": {
+              "tabbedRenderer": {
+                "watchNextTabbedResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "content": {
+                        "musicQueueRenderer": {
+                          "content": {
+                            "playlistPanelRenderer": {
+                              "contents": [{
+                                "playlistPanelVideoRenderer": {
+                                  "videoId": "azNG-AU0eGg",
+                                  "title": { "runs": [{ "text": "Wake Up, Get Up, Get Out There" }] },
+                                  "longBylineText": {
+                                    "runs": [
+                                      { "text": "Lyn" },
+                                      { "text": " • " },
+                                      { "text": "PERSONA5 ORIGINAL SOUNDTRACK" }
+                                    ]
+                                  },
+                                  "menu": {
+                                    "menuRenderer": {
+                                      "items": [
+                                        {
+                                          "menuNavigationItemRenderer": {
+                                            "text": { "runs": [{ "text": "Go to album" }] },
+                                            "navigationEndpoint": {
+                                              "browseEndpoint": {
+                                                "browseId": "MPREb_Zk6wFf5XJyi",
+                                                "browseEndpointContextSupportedConfigs": {
+                                                  "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "menuNavigationItemRenderer": {
+                                            "text": { "runs": [{ "text": "Go to artist" }] },
+                                            "navigationEndpoint": {
+                                              "browseEndpoint": {
+                                                "browseId": "UCJDvRiWvolEhRLPAVoOzGTA",
+                                                "browseEndpointContextSupportedConfigs": {
+                                                  "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              }]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+          }
+        })json";
+
+        const NextQueueData nextData = InnertubeParser::parseNext(QJsonDocument::fromJson(nextRaw).object());
+        QCOMPARE(nextData.tracks.size(), 1);
+        const TrackItem &t = nextData.tracks.first();
+        QCOMPARE(t.album.browseId, QStringLiteral("MPREb_Zk6wFf5XJyi"));
+        QCOMPARE(t.artists.size(), 1);
+        QCOMPARE(t.artists.first().browseId, QStringLiteral("UCJDvRiWvolEhRLPAVoOzGTA"));
+    }
 };
 
 QTEST_MAIN(TestInnertubeParser)

@@ -388,7 +388,7 @@ Item {
                 readonly property int maxArtSize: root.sidePanelOpen ? Theme.px(400) : Theme.px(440)
                 readonly property int artSize: Math.max(
                     Theme.px(160),
-                    Math.min(leftPane.width - Theme.px(48), leftPane.height - Theme.px(156), maxArtSize)
+                    Math.min(leftPane.width - Theme.px(48), leftPane.height - Theme.px(184), maxArtSize)
                 )
 
                 ColumnLayout {
@@ -450,14 +450,88 @@ Item {
                     }
 
                     Controls.Label {
+                        id: npArtistLbl
+                        readonly property bool canOpen: playbackController.hasTrack
+                                                        && (playbackController.currentTrack.primaryArtistBrowseId || "").length > 0
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         text: playbackController.hasTrack
                               ? (playbackController.currentTrack.artistDisplay || "")
                               : ""
-                        color: Theme.textSecondary
+                        color: (canOpen && npArtistMouse.containsMouse) ? Theme.textPrimary : Theme.textSecondary
                         font.pixelSize: Theme.fontSubhead
+                        font.underline: canOpen && npArtistMouse.containsMouse
                         elide: Text.ElideRight
+
+                        MouseArea {
+                            id: npArtistMouse
+                            anchors.fill: parent
+                            enabled: npArtistLbl.canOpen
+                            hoverEnabled: true
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: root.openBrowse(playbackController.currentTrack.primaryArtistBrowseId, "")
+                        }
+
+                        Controls.ToolTip.text: i18n("Go to artist: %1", playbackController.currentTrack.artistDisplay || "")
+                        Controls.ToolTip.visible: npArtistLbl.canOpen && npArtistMouse.containsMouse
+                        Controls.ToolTip.delay: 400
+                    }
+
+                    Item {
+                        id: npAlbumBtn
+                        readonly property bool hasAlbum: playbackController.hasTrack
+                                                         && (playbackController.currentTrack.albumTitle || "").length > 0
+                        readonly property bool canOpen: hasAlbum
+                                                        && (playbackController.currentTrack.albumBrowseId || "").length > 0
+                        visible: hasAlbum
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.maximumWidth: parent.width
+                        implicitWidth: Math.min(parent.width, npAlbumRow.implicitWidth + Theme.px(16))
+                        implicitHeight: Theme.px(26)
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.radiusPill
+                            color: (npAlbumBtn.canOpen && npAlbumMouse.containsMouse) ? Theme.hoverOverlay : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                        }
+
+                        RowLayout {
+                            id: npAlbumRow
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, parent.width - Theme.px(16))
+                            spacing: Theme.px(6)
+
+                            Kirigami.Icon {
+                                source: "media-album-cover"
+                                Layout.preferredWidth: Theme.iconSm
+                                Layout.preferredHeight: Theme.iconSm
+                                color: (npAlbumBtn.canOpen && npAlbumMouse.containsMouse) ? Theme.textPrimary : Theme.textMuted
+                            }
+
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: playbackController.currentTrack.albumTitle || ""
+                                color: (npAlbumBtn.canOpen && npAlbumMouse.containsMouse) ? Theme.textPrimary : Theme.textSecondary
+                                font.pixelSize: Theme.fontBody
+                                font.underline: npAlbumBtn.canOpen && npAlbumMouse.containsMouse
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        MouseArea {
+                            id: npAlbumMouse
+                            anchors.fill: parent
+                            enabled: npAlbumBtn.canOpen
+                            hoverEnabled: true
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: root.openBrowse(playbackController.currentTrack.albumBrowseId, "")
+                        }
+
+                        Controls.ToolTip.text: i18n("Go to album: %1", playbackController.currentTrack.albumTitle || "")
+                        Controls.ToolTip.visible: npAlbumBtn.canOpen && npAlbumMouse.containsMouse
+                        Controls.ToolTip.delay: 400
                     }
 
                     // Reopen pill row when side panel is hidden

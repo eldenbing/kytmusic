@@ -17,6 +17,7 @@ Rectangle {
     signal openEqualizer()
     signal openMiniPlayer()
     signal openArtist(string browseId)
+    signal openAlbum(string browseId)
 
     implicitHeight: Theme.playerBarHeight
     color: Theme.bgSurface
@@ -243,6 +244,7 @@ Rectangle {
             }
 
             ColumnLayout {
+                id: trackMetaCol
                 Layout.fillWidth: true
                 Layout.minimumWidth: 64
                 Layout.alignment: Qt.AlignVCenter
@@ -289,20 +291,83 @@ Rectangle {
                 }
 
                 Controls.Label {
+                    visible: !playbackController.hasTrack
                     Layout.fillWidth: true
-                    text: playbackController.hasTrack
-                          ? (playbackController.currentTrack.artistDisplay || "")
-                          : i18n("Select a song to start listening")
+                    text: i18n("Select a song to start listening")
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fontSm
                     elide: Text.ElideRight
+                }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: playbackController.hasTrack
-                                 && (playbackController.currentTrack.primaryArtistBrowseId || "").length > 0
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: root.openArtist(playbackController.currentTrack.primaryArtistBrowseId)
+                RowLayout {
+                    id: playerMetaSubRow
+                    visible: playbackController.hasTrack
+                    Layout.fillWidth: true
+                    spacing: Theme.px(5)
+
+                    readonly property string albumTitleText: playbackController.currentTrack.albumTitle || ""
+                    readonly property string artistText: playbackController.currentTrack.artistDisplay || ""
+                    readonly property bool hasAlbum: albumTitleText.length > 0
+
+                    Controls.Label {
+                        id: playerArtistLbl
+                        readonly property bool canOpen: (playbackController.currentTrack.primaryArtistBrowseId || "").length > 0
+                        Layout.fillWidth: !playerMetaSubRow.hasAlbum
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: playerMetaSubRow.hasAlbum
+                                             ? Math.max(Theme.px(70), Math.floor(trackMetaCol.width * 0.50))
+                                             : Number.POSITIVE_INFINITY
+                        text: playerMetaSubRow.artistText
+                        color: (canOpen && playerArtistMouse.containsMouse) ? Theme.textPrimary : Theme.textSecondary
+                        font.pixelSize: Theme.fontSm
+                        font.underline: canOpen && playerArtistMouse.containsMouse
+                        elide: Text.ElideRight
+
+                        MouseArea {
+                            id: playerArtistMouse
+                            anchors.fill: parent
+                            enabled: playerArtistLbl.canOpen
+                            hoverEnabled: true
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: root.openArtist(playbackController.currentTrack.primaryArtistBrowseId)
+                        }
+
+                        Controls.ToolTip.text: i18n("Go to artist: %1", playerMetaSubRow.artistText)
+                        Controls.ToolTip.visible: playerArtistLbl.canOpen && playerArtistMouse.containsMouse
+                        Controls.ToolTip.delay: 400
+                    }
+
+                    Controls.Label {
+                        visible: playerMetaSubRow.hasAlbum && playerMetaSubRow.artistText.length > 0
+                        text: "•"
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSm
+                    }
+
+                    Controls.Label {
+                        id: playerAlbumLbl
+                        readonly property bool canOpen: (playbackController.currentTrack.albumBrowseId || "").length > 0
+                        visible: playerMetaSubRow.hasAlbum
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: playerMetaSubRow.albumTitleText
+                        color: (canOpen && playerAlbumMouse.containsMouse) ? Theme.textPrimary : Theme.textMuted
+                        font.pixelSize: Theme.fontSm
+                        font.underline: canOpen && playerAlbumMouse.containsMouse
+                        elide: Text.ElideRight
+
+                        MouseArea {
+                            id: playerAlbumMouse
+                            anchors.fill: parent
+                            enabled: playerAlbumLbl.canOpen
+                            hoverEnabled: true
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: root.openAlbum(playbackController.currentTrack.albumBrowseId)
+                        }
+
+                        Controls.ToolTip.text: i18n("Go to album: %1", playerMetaSubRow.albumTitleText)
+                        Controls.ToolTip.visible: playerAlbumLbl.canOpen && playerAlbumMouse.containsMouse
+                        Controls.ToolTip.delay: 400
                     }
                 }
             }

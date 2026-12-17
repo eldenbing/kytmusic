@@ -1058,6 +1058,7 @@ Kirigami.ApplicationWindow {
             onOpenEqualizer: equalizerDialog.open()
             onOpenMiniPlayer: root.miniPlayerMode = true
             onOpenArtist: function(bId) { root.openBrowseDetail(bId, "") }
+            onOpenAlbum: function(bId) { root.openBrowseDetail(bId, "") }
         }
     }
 

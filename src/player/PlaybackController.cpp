@@ -642,7 +642,10 @@ void PlaybackController::fetchNextMetadataForTrack(const TrackItem &track)
                              m_relatedBrowseId = data.relatedBrowseId;
                              emit relatedBrowseIdChanged(m_relatedBrowseId);
 
-                             if (enriched.artists.isEmpty() || enriched.album.title.isEmpty()
+                             if (enriched.artists.isEmpty()
+                                 || (!enriched.artists.isEmpty() && enriched.artists.first().browseId.isEmpty())
+                                 || enriched.album.title.isEmpty()
+                                 || enriched.album.browseId.isEmpty()
                                  || enriched.durationSeconds <= 0
                                  || enriched.likeStatus == QStringLiteral("INDIFFERENT")
                                  || enriched.thumbnailUrl.isEmpty()
@@ -650,6 +653,7 @@ void PlaybackController::fetchNextMetadataForTrack(const TrackItem &track)
                                  for (const auto &nextTrack : data.tracks) {
                                      if (nextTrack.videoId == track.videoId) {
                                          bool artworkUpgraded = false;
+                                         bool metadataUpgraded = false;
                                          if (!nextTrack.thumbnailUrl.isEmpty()
                                              && !InnertubeParser::isVideoThumbnailUrl(nextTrack.thumbnailUrl)
                                              && (enriched.thumbnailUrl.isEmpty()
@@ -659,12 +663,28 @@ void PlaybackController::fetchNextMetadataForTrack(const TrackItem &track)
                                          }
                                          if (enriched.artists.isEmpty() && !nextTrack.artists.isEmpty()) {
                                              enriched.artists = nextTrack.artists;
+                                             metadataUpgraded = true;
+                                         } else if (!enriched.artists.isEmpty()
+                                                    && enriched.artists.first().browseId.isEmpty()
+                                                    && !nextTrack.artists.isEmpty()
+                                                    && !nextTrack.artists.first().browseId.isEmpty()) {
+                                             enriched.artists = nextTrack.artists;
+                                             metadataUpgraded = true;
                                          }
                                          if (enriched.album.title.isEmpty() && !nextTrack.album.title.isEmpty()) {
-                                             enriched.album = nextTrack.album;
+                                             enriched.album.title = nextTrack.album.title;
+                                             metadataUpgraded = true;
+                                         }
+                                         if (enriched.album.browseId.isEmpty() && !nextTrack.album.browseId.isEmpty()) {
+                                             enriched.album.browseId = nextTrack.album.browseId;
+                                             metadataUpgraded = true;
                                          }
                                          if (enriched.durationSeconds <= 0 && nextTrack.durationSeconds > 0) {
                                              enriched.durationSeconds = nextTrack.durationSeconds;
+                                             if (enriched.durationText.isEmpty()) {
+                                                 enriched.durationText = nextTrack.durationText;
+                                             }
+                                             metadataUpgraded = true;
                                          }
                                          if (enriched.likeStatus == QStringLiteral("INDIFFERENT")
                                              && nextTrack.likeStatus != QStringLiteral("INDIFFERENT")
@@ -673,12 +693,16 @@ void PlaybackController::fetchNextMetadataForTrack(const TrackItem &track)
                                              m_queue->updateTrackRating(track.videoId, nextTrack.likeStatus);
                                              emit trackRatingUpdated(track.videoId, nextTrack.likeStatus);
                                          }
-                                         if (artworkUpgraded && m_queue
+                                         if ((artworkUpgraded || metadataUpgraded) && m_queue
                                              && m_queue->currentTrack().videoId == track.videoId) {
                                              m_queue->replaceTrackAt(m_queue->currentIndex(), enriched, false);
-                                             updateArtworkForTrack(enriched);
+                                             if (artworkUpgraded) {
+                                                 updateArtworkForTrack(enriched);
+                                             }
                                              emit currentTrackChanged();
-                                             emit trackVersionResolved(track.videoId, enriched);
+                                             if (artworkUpgraded) {
+                                                 emit trackVersionResolved(track.videoId, enriched);
+                                             }
                                          }
                                          break;
                                      }
