@@ -11,9 +11,55 @@ Item {
 
     property int activeTab: 0
     property bool sidePanelOpen: true
+    property bool couchMode: false
+    property bool couchControlsVisible: true
+    property bool couchSeekDragging: false
     property bool lyricsSearchOpen: false
     property bool lyricsPickerOpen: false
     readonly property bool dialogOpen: saveQueueDialog.opened
+
+    function formatClockTime(secs) {
+        const s = Math.max(0, Math.floor(secs))
+        const h = Math.floor(s / 3600)
+        const m = Math.floor((s % 3600) / 60)
+        const rem = s % 60
+        const pad = function(n) { return n < 10 ? "0" + n : "" + n }
+        return h > 0 ? (h + ":" + pad(m) + ":" + pad(rem)) : (m + ":" + pad(rem))
+    }
+
+    function bumpCouchControls() {
+        root.couchControlsVisible = true
+        if (root.visible && root.couchMode) {
+            couchHideTimer.restart()
+        }
+    }
+
+    onCouchModeChanged: {
+        if (root.couchMode) {
+            root.activeTab = 1
+            root.sidePanelOpen = true
+            root.bumpCouchControls()
+            Qt.callLater(function() {
+                if (root.visible && playbackController.lyricsSynced && playbackController.activeLyricIndex >= 0) {
+                    lyricsList.positionViewAtIndex(playbackController.activeLyricIndex, ListView.Center)
+                }
+            })
+        } else {
+            couchHideTimer.stop()
+            root.couchControlsVisible = true
+        }
+    }
+
+    Timer {
+        id: couchHideTimer
+        interval: 3000
+        repeat: false
+        onTriggered: {
+            if (root.couchMode && !couchTopHover.hovered && !couchBottomHover.hovered && !root.couchSeekDragging) {
+                root.couchControlsVisible = false
+            }
+        }
+    }
 
     function openLyricsSearch() {
         if (playbackController.hasTrack) {
@@ -102,6 +148,7 @@ Item {
     }
 
     signal closeRequested()
+    signal toggleCouchMode()
     signal openBrowse(string browseId, string params)
     signal switchVersionRequested(var track)
 
@@ -130,8 +177,8 @@ Item {
                 focalX: centerX
                 focalY: centerY
                 centerRadius: Math.max(ambientBackdrop.width, ambientBackdrop.height) * 0.62
-                GradientStop { position: 0.0; color: Theme.withAlpha(root.ambientTint, Theme.isDark ? 0.42 : 0.24) }
-                GradientStop { position: 0.52; color: Theme.withAlpha(root.ambientTint, Theme.isDark ? 0.16 : 0.08) }
+                GradientStop { position: 0.0; color: Theme.withAlpha(root.ambientTint, Theme.isDark ? (root.couchMode ? 0.54 : 0.42) : 0.24) }
+                GradientStop { position: 0.52; color: Theme.withAlpha(root.ambientTint, Theme.isDark ? (root.couchMode ? 0.22 : 0.16) : 0.08) }
                 GradientStop { position: 1.0; color: "transparent" }
             }
             PathMove { x: 0; y: 0 }
@@ -170,15 +217,30 @@ Item {
         onWheel: function(wheel) { wheel.accepted = true }
     }
 
+    // Track cursor motion anywhere in Couch Mode without blocking clicks/scroll
+    HoverHandler {
+        enabled: root.visible && root.couchMode
+        onPointChanged: root.bumpCouchControls()
+    }
+
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.px(24)
+        anchors.margins: root.couchMode ? Theme.px(32) : Theme.px(24)
         spacing: Theme.px(20)
 
-        // Top bar
+        // Top bar (auto-hides in Couch Mode on mouse idle)
         RowLayout {
+            id: topBarRow
             Layout.fillWidth: true
             spacing: Theme.px(12)
+            opacity: (!root.couchMode || root.couchControlsVisible) ? 1.0 : 0.0
+            enabled: opacity > 0.05
+            Behavior on opacity { NumberAnimation { duration: 240; easing.type: Theme.easeStandard } }
+
+            HoverHandler {
+                id: couchTopHover
+                enabled: root.couchMode
+            }
 
             Rectangle {
                 implicitWidth: backRow.implicitWidth + Theme.px(24)
@@ -325,6 +387,10 @@ Item {
                     onClicked: sleepMenu.popup()
                 }
 
+                Controls.ToolTip.text: i18n("Sleep Timer")
+                Controls.ToolTip.visible: sleepMouse.containsMouse
+                Controls.ToolTip.delay: 300
+
                 Controls.Menu {
                     id: sleepMenu
                     Controls.MenuItem { text: i18n("15 minutes"); onTriggered: queueManager.setSleepTimerMinutes(15) }
@@ -337,6 +403,49 @@ Item {
                         onTriggered: queueManager.cancelSleepTimer()
                     }
                 }
+            }
+
+            // Fullscreen / Couch Mode toggle button
+            Rectangle {
+                implicitWidth: couchBtnRow.implicitWidth + Theme.px(22)
+                implicitHeight: Theme.px(32)
+                radius: Theme.radiusPill
+                color: root.couchMode
+                       ? Theme.accentSubtle
+                       : (couchBtnMouse.containsMouse ? Theme.glassElevated : Theme.glassSurface)
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                RowLayout {
+                    id: couchBtnRow
+                    anchors.centerIn: parent
+                    spacing: Theme.px(6)
+
+                    Kirigami.Icon {
+                        source: root.couchMode ? "view-restore" : "view-fullscreen"
+                        Layout.preferredWidth: Theme.iconSm
+                        Layout.preferredHeight: Theme.iconSm
+                        color: root.couchMode ? Theme.accent : Theme.textSecondary
+                    }
+
+                    Controls.Label {
+                        text: root.couchMode ? i18n("Exit Fullscreen") : i18n("Couch Mode")
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontSm
+                        font.weight: Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    id: couchBtnMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.toggleCouchMode()
+                }
+
+                Controls.ToolTip.text: i18n("Toggle Fullscreen / Couch Lyrics Mode (F / F11)")
+                Controls.ToolTip.visible: couchBtnMouse.containsMouse
+                Controls.ToolTip.delay: 300
             }
 
             // Top-right Close Now Playing button
@@ -385,15 +494,21 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                readonly property int maxArtSize: root.sidePanelOpen ? Theme.px(400) : Theme.px(440)
+                readonly property int maxArtSize: root.couchMode
+                                                  ? Theme.px(480)
+                                                  : (root.sidePanelOpen ? Theme.px(400) : Theme.px(440))
                 readonly property int artSize: Math.max(
                     Theme.px(160),
-                    Math.min(leftPane.width - Theme.px(48), leftPane.height - Theme.px(184), maxArtSize)
+                    Math.min(leftPane.width - Theme.px(48),
+                             leftPane.height - (root.couchMode ? Theme.px(230) : Theme.px(184)),
+                             maxArtSize)
                 )
 
                 ColumnLayout {
                     anchors.centerIn: parent
-                    width: Math.min(leftPane.width - Theme.px(24), root.sidePanelOpen ? Theme.px(440) : Theme.px(520))
+                    anchors.verticalCenterOffset: root.couchMode ? -Theme.px(32) : 0
+                    width: Math.min(leftPane.width - Theme.px(24),
+                                    root.couchMode ? Theme.px(520) : (root.sidePanelOpen ? Theme.px(440) : Theme.px(520)))
                     spacing: Theme.px(6)
 
                     Item {
@@ -444,7 +559,7 @@ Item {
                               ? (playbackController.currentTrack.title || "")
                               : i18n("Nothing playing")
                         color: Theme.textPrimary
-                        font.pixelSize: Theme.fontHeading
+                        font.pixelSize: root.couchMode ? Theme.px(28) : Theme.fontHeading
                         font.weight: Font.Bold
                         elide: Text.ElideRight
                     }
@@ -459,7 +574,7 @@ Item {
                               ? (playbackController.currentTrack.artistDisplay || "")
                               : ""
                         color: (canOpen && npArtistMouse.containsMouse) ? Theme.textPrimary : Theme.textSecondary
-                        font.pixelSize: Theme.fontSubhead
+                        font.pixelSize: root.couchMode ? Theme.px(18) : Theme.fontSubhead
                         font.underline: canOpen && npArtistMouse.containsMouse
                         elide: Text.ElideRight
 
@@ -591,12 +706,14 @@ Item {
             // Right: Surface Container with Queue / Lyrics / Related Tabs
             Rectangle {
                 visible: root.sidePanelOpen
-                Layout.preferredWidth: Math.min(Theme.px(540), Math.max(Theme.px(320), root.width * 0.45))
+                Layout.preferredWidth: root.couchMode
+                                       ? Math.min(Theme.px(780), Math.max(Theme.px(420), root.width * 0.54))
+                                       : Math.min(Theme.px(540), Math.max(Theme.px(320), root.width * 0.45))
                 Layout.minimumWidth: Theme.px(300)
                 Layout.fillHeight: true
                 radius: 16
-                color: Theme.glassPanel
-                border.width: Theme.isOled ? 1 : 0
+                color: root.couchMode ? "transparent" : Theme.glassPanel
+                border.width: (!root.couchMode && Theme.isOled) ? 1 : 0
                 border.color: Theme.hairline
 
                 ColumnLayout {
@@ -604,8 +721,9 @@ Item {
                     anchors.margins: Theme.px(16)
                     spacing: Theme.px(14)
 
-                    // Segmented Pill Tabs + Panel Close Button
+                    // Segmented Pill Tabs + Panel Close Button (hidden in distraction-free Couch Mode)
                     RowLayout {
+                        visible: !root.couchMode
                         Layout.fillWidth: true
                         spacing: Theme.px(8)
 
@@ -1047,6 +1165,7 @@ Item {
 
                             // Stylish Lyrics Meta + Quick Style Switcher
                             RowLayout {
+                                visible: !root.couchMode || root.lyricsSearchOpen || root.lyricsPickerOpen
                                 Layout.fillWidth: true
                                 spacing: Theme.px(8)
 
@@ -1542,10 +1661,12 @@ Item {
                                     clip: true
                                     cacheBuffer: 480
                                     topMargin: Theme.px(28)
-                                    bottomMargin: Theme.px(48)
-                                    spacing: root.lyricsStyle === "spotlight"
-                                             ? Theme.px(10)
-                                             : (root.lyricsStyle === "karaoke" ? Theme.px(8) : Theme.px(3))
+                                    bottomMargin: root.couchMode ? Theme.px(120) : Theme.px(48)
+                                    spacing: root.couchMode
+                                             ? Theme.px(14)
+                                             : (root.lyricsStyle === "spotlight"
+                                                ? Theme.px(10)
+                                                : (root.lyricsStyle === "karaoke" ? Theme.px(8) : Theme.px(3)))
                                     model: appController.lyricsModel
 
                                     NumberAnimation {
@@ -1710,6 +1831,12 @@ Item {
                                                              ? Font.Bold
                                                              : (root.lyricsStyle === "karaoke" ? Font.Medium : Font.Normal)
                                                 font.pixelSize: {
+                                                    if (root.couchMode) {
+                                                        if (root.lyricsStyle === "editorial") {
+                                                            return lyricRow.isActive ? Theme.px(28) : Theme.px(20)
+                                                        }
+                                                        return lyricRow.isActive ? Theme.px(34) : Theme.px(22)
+                                                    }
                                                     if (root.lyricsStyle === "spotlight") {
                                                         return lyricRow.isActive ? Theme.px(25) : Theme.px(15)
                                                     }
@@ -1718,6 +1845,9 @@ Item {
                                                     }
                                                     return lyricRow.isActive ? Theme.px(18) : Theme.px(15)
                                                 }
+                                                scale: (root.couchMode && lyricRow.isActive) ? 1.02 : 1.0
+                                                transformOrigin: root.lyricsStyle === "karaoke" ? Item.Center : Item.Left
+                                                Behavior on scale { NumberAnimation { duration: 200; easing.type: Theme.easeStandard } }
                                                 color: lyricRow.isActive
                                                        ? Theme.textPrimary
                                                        : (root.lyricsStyle === "editorial" ? Theme.textSecondary : Theme.textPrimary)
@@ -1995,6 +2125,403 @@ Item {
                                 icon.name: "view-media-track"
                                 text: i18n("Related music will appear here while playing")
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Floating Auto-Hiding Couch Mode Bottom Transport & Progress Dock
+    Item {
+        id: couchControlsDock
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Theme.px(24)
+        z: 30
+        width: Math.min(Theme.px(680), Math.max(Theme.px(360), parent.width - Theme.px(56)))
+        implicitHeight: couchDockCol.implicitHeight + Theme.px(22)
+        visible: root.couchMode && opacity > 0.01
+        opacity: (root.couchMode && root.couchControlsVisible) ? 1.0 : 0.0
+        enabled: opacity > 0.05
+        Behavior on opacity { NumberAnimation { duration: 240; easing.type: Theme.easeStandard } }
+
+        HoverHandler {
+            id: couchBottomHover
+            enabled: root.couchMode
+            onPointChanged: root.bumpCouchControls()
+        }
+
+        Kirigami.ShadowedRectangle {
+            anchors.fill: parent
+            radius: 20
+            color: Theme.withAlpha(Theme.bgSurface, Theme.isDark ? 0.88 : 0.94)
+            border.width: 1
+            border.color: Theme.hairline
+            shadow.size: Theme.px(32)
+            shadow.yOffset: Theme.px(12)
+            shadow.color: Theme.shadowColor
+        }
+
+        ColumnLayout {
+            id: couchDockCol
+            anchors.fill: parent
+            anchors.leftMargin: Theme.px(20)
+            anchors.rightMargin: Theme.px(20)
+            anchors.topMargin: Theme.px(10)
+            anchors.bottomMargin: Theme.px(12)
+            spacing: Theme.px(8)
+
+            // Progress Slider + Timestamps
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.px(10)
+
+                Controls.Label {
+                    Layout.preferredWidth: Theme.px(44)
+                    horizontalAlignment: Text.AlignRight
+                    text: root.formatClockTime(couchSeekSlider.pressed ? couchSeekSlider.value : mpvController.position)
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontXs
+                    font.family: "monospace"
+                }
+
+                Controls.Slider {
+                    id: couchSeekSlider
+                    Layout.fillWidth: true
+                    implicitHeight: Theme.px(18)
+                    padding: 0
+                    from: 0
+                    to: Math.max(1.0, mpvController.duration)
+                    value: pressed ? value : mpvController.position
+                    enabled: playbackController.hasTrack && mpvController.duration > 0
+                    onPressedChanged: {
+                        root.couchSeekDragging = pressed
+                        if (pressed) {
+                            root.bumpCouchControls()
+                        } else {
+                            mpvController.seek(value)
+                            root.bumpCouchControls()
+                        }
+                    }
+
+                    background: Rectangle {
+                        x: 0
+                        y: parent.height / 2 - 2
+                        width: parent.width
+                        height: 4
+                        radius: 2
+                        color: Theme.sliderTrack
+
+                        Rectangle {
+                            width: couchSeekSlider.visualPosition * parent.width
+                            height: parent.height
+                            radius: 2
+                            color: Theme.accent
+                        }
+                    }
+
+                    handle: Rectangle {
+                        x: Math.max(0, Math.min(couchSeekSlider.width - width, couchSeekSlider.visualPosition * couchSeekSlider.width - width / 2))
+                        y: (couchSeekSlider.height - height) / 2
+                        width: couchSeekSlider.pressed || couchSeekSlider.hovered ? 12 : 8
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
+                        border.width: 2
+                        border.color: Theme.onAccent
+                        Behavior on width { NumberAnimation { duration: 100 } }
+                    }
+                }
+
+                Controls.Label {
+                    Layout.preferredWidth: Theme.px(48)
+                    horizontalAlignment: Text.AlignLeft
+                    text: ytmSettings.showRemainingTime && mpvController.duration > 0
+                          ? "-" + root.formatClockTime(Math.max(0, mpvController.duration - (couchSeekSlider.pressed ? couchSeekSlider.value : mpvController.position)))
+                          : root.formatClockTime(mpvController.duration)
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fontXs
+                    font.family: "monospace"
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            ytmSettings.showRemainingTime = !ytmSettings.showRemainingTime
+                            ytmSettings.save()
+                        }
+                    }
+                }
+            }
+
+            // Transport + Volume + Exit Fullscreen
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.px(6)
+
+                Controls.ToolButton {
+                    id: cLikeBtn
+                    flat: true
+                    hoverEnabled: true
+                    padding: 0
+                    implicitWidth: Theme.px(34)
+                    implicitHeight: Theme.px(34)
+                    focusPolicy: Qt.NoFocus
+                    enabled: playbackController.hasTrack
+                    Controls.ToolTip.text: i18n("Like (L)")
+                    Controls.ToolTip.visible: hovered
+                    onClicked: playbackController.toggleLikeCurrent()
+
+                    background: Rectangle {
+                        radius: Theme.radiusPill
+                        color: cLikeBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                    }
+                    contentItem: Item {
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconMd
+                            height: Theme.iconMd
+                            source: playbackController.currentTrack.likeStatus === "LIKE" ? "rating" : "rating-unrated"
+                            color: playbackController.currentTrack.likeStatus === "LIKE" ? Theme.accent : Theme.textSecondary
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Controls.ToolButton {
+                    id: cShuffleBtn
+                    flat: true
+                    hoverEnabled: true
+                    padding: 0
+                    implicitWidth: Theme.px(34)
+                    implicitHeight: Theme.px(34)
+                    focusPolicy: Qt.NoFocus
+                    Controls.ToolTip.text: i18n("Shuffle (S)")
+                    Controls.ToolTip.visible: hovered
+                    onClicked: queueManager.toggleShuffle()
+
+                    background: Rectangle {
+                        radius: Theme.radiusPill
+                        color: queueManager.shuffle ? Theme.accentSubtle : (cShuffleBtn.hovered ? Theme.hoverOverlayStrong : "transparent")
+                    }
+                    contentItem: Item {
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconMd
+                            height: Theme.iconMd
+                            source: "media-playlist-shuffle"
+                            color: queueManager.shuffle ? Theme.accent : Theme.textSecondary
+                        }
+                    }
+                }
+
+                Controls.ToolButton {
+                    id: cPrevBtn
+                    flat: true
+                    hoverEnabled: true
+                    padding: 0
+                    implicitWidth: Theme.px(36)
+                    implicitHeight: Theme.px(36)
+                    focusPolicy: Qt.NoFocus
+                    enabled: queueManager.hasPrevious
+                    Controls.ToolTip.text: i18n("Previous")
+                    Controls.ToolTip.visible: hovered
+                    onClicked: playbackController.previous()
+
+                    background: Rectangle {
+                        radius: Theme.radiusPill
+                        color: cPrevBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                    }
+                    contentItem: Item {
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconLg
+                            height: Theme.iconLg
+                            source: "media-skip-backward"
+                            color: cPrevBtn.enabled ? Theme.textPrimary : Theme.textMuted
+                        }
+                    }
+                }
+
+                Item {
+                    id: cPlayBtn
+                    readonly property int btnSize: Math.max(38, Math.round(Theme.px(44) / 2) * 2)
+                    Layout.preferredWidth: btnSize
+                    Layout.preferredHeight: btnSize
+                    opacity: playbackController.hasTrack ? 1.0 : 0.45
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: cPlayMouse.pressed ? Theme.accentPressed : (cPlayMouse.containsMouse ? Theme.accentHover : Theme.accent)
+                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                    }
+
+                    Item {
+                        anchors.centerIn: parent
+                        width: Theme.px(18)
+                        height: Theme.px(18)
+
+                        Shape {
+                            anchors.fill: parent
+                            visible: !mpvController.playing
+                            preferredRendererType: Shape.CurveRenderer
+                            transform: Scale {
+                                origin.x: 0
+                                origin.y: 0
+                                xScale: parent.width / 24.0
+                                yScale: parent.height / 24.0
+                            }
+                            ShapePath {
+                                strokeColor: "transparent"
+                                strokeWidth: 0
+                                fillColor: Theme.onAccent
+                                PathSvg { path: "M 7.5 4.5 L 19.5 12 L 7.5 19.5 Z" }
+                            }
+                        }
+
+                        Row {
+                            anchors.centerIn: parent
+                            visible: mpvController.playing
+                            spacing: Math.max(3, Math.round(parent.width * 0.22))
+                            Rectangle {
+                                width: Math.max(2, Math.round(parent.parent.width * 0.22))
+                                height: Math.max(8, Math.round(parent.parent.height * 0.72))
+                                radius: 1
+                                color: Theme.onAccent
+                            }
+                            Rectangle {
+                                width: Math.max(2, Math.round(parent.parent.width * 0.22))
+                                height: Math.max(8, Math.round(parent.parent.height * 0.72))
+                                radius: 1
+                                color: Theme.onAccent
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        id: cPlayMouse
+                        anchors.fill: parent
+                        enabled: playbackController.hasTrack
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: playbackController.togglePlayPause()
+                    }
+                }
+
+                Controls.ToolButton {
+                    id: cNextBtn
+                    flat: true
+                    hoverEnabled: true
+                    padding: 0
+                    implicitWidth: Theme.px(36)
+                    implicitHeight: Theme.px(36)
+                    focusPolicy: Qt.NoFocus
+                    enabled: queueManager.hasNext
+                    Controls.ToolTip.text: i18n("Next")
+                    Controls.ToolTip.visible: hovered
+                    onClicked: playbackController.next()
+
+                    background: Rectangle {
+                        radius: Theme.radiusPill
+                        color: cNextBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                    }
+                    contentItem: Item {
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconLg
+                            height: Theme.iconLg
+                            source: "media-skip-forward"
+                            color: cNextBtn.enabled ? Theme.textPrimary : Theme.textMuted
+                        }
+                    }
+                }
+
+                Controls.ToolButton {
+                    id: cRepeatBtn
+                    flat: true
+                    hoverEnabled: true
+                    padding: 0
+                    implicitWidth: Theme.px(34)
+                    implicitHeight: Theme.px(34)
+                    focusPolicy: Qt.NoFocus
+                    Controls.ToolTip.text: i18n("Repeat (R)")
+                    Controls.ToolTip.visible: hovered
+                    onClicked: queueManager.cycleRepeatMode()
+
+                    background: Rectangle {
+                        radius: Theme.radiusPill
+                        color: queueManager.repeatMode !== QueueManager.Off
+                               ? Theme.accentSubtle
+                               : (cRepeatBtn.hovered ? Theme.hoverOverlayStrong : "transparent")
+                    }
+                    contentItem: Item {
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconMd
+                            height: Theme.iconMd
+                            source: queueManager.repeatMode === QueueManager.One ? "media-playlist-repeat-song" : "media-playlist-repeat"
+                            color: queueManager.repeatMode !== QueueManager.Off ? Theme.accent : Theme.textSecondary
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Controls.ToolButton {
+                    id: cMuteBtn
+                    flat: true
+                    hoverEnabled: true
+                    padding: 0
+                    implicitWidth: Theme.px(32)
+                    implicitHeight: Theme.px(32)
+                    focusPolicy: Qt.NoFocus
+                    Controls.ToolTip.text: mpvController.muted ? i18n("Unmute (M)") : i18n("Mute (M)")
+                    Controls.ToolTip.visible: hovered
+                    onClicked: mpvController.setMuted(!mpvController.muted)
+
+                    background: Rectangle {
+                        radius: Theme.radiusPill
+                        color: cMuteBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                    }
+                    contentItem: Item {
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconMd
+                            height: Theme.iconMd
+                            source: (mpvController.muted || mpvController.volume === 0)
+                                    ? "audio-volume-muted"
+                                    : (mpvController.volume < 50 ? "audio-volume-medium" : "audio-volume-high")
+                            color: Theme.textSecondary
+                        }
+                    }
+                }
+
+                Controls.ToolButton {
+                    id: cExitBtn
+                    flat: true
+                    hoverEnabled: true
+                    padding: 0
+                    implicitWidth: Theme.px(34)
+                    implicitHeight: Theme.px(34)
+                    focusPolicy: Qt.NoFocus
+                    Controls.ToolTip.text: i18n("Exit Fullscreen (Esc)")
+                    Controls.ToolTip.visible: hovered
+                    onClicked: root.toggleCouchMode()
+
+                    background: Rectangle {
+                        radius: Theme.radiusPill
+                        color: cExitBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                    }
+                    contentItem: Item {
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Theme.iconMd
+                            height: Theme.iconMd
+                            source: "view-restore"
+                            color: cExitBtn.hovered ? Theme.textPrimary : Theme.textSecondary
                         }
                     }
                 }

@@ -35,6 +35,7 @@ Kirigami.ScrollablePage {
 
     signal openAuthDialog()
     signal openEqualizer()
+    signal openShortcutsDialog()
 
     component SettingsCard: Rectangle {
         id: card
@@ -1213,6 +1214,32 @@ Kirigami.ScrollablePage {
                 onToggled: {
                     ytmSettings.useSystemWindowFrame = checked
                     ytmSettings.save()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.CheckBox {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Enable single-key keyboard shortcuts (Space, arrows, M, L, S, R, N, F, ?)")
+                    font.pixelSize: Theme.fontBody
+                    checked: ytmSettings.enableKeyboardShortcuts
+                    onToggled: {
+                        ytmSettings.enableKeyboardShortcuts = checked
+                        ytmSettings.save()
+                    }
+                }
+
+                Controls.Button {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: i18n("Shortcuts…")
+                    icon.name: "input-keyboard"
+                    font.pixelSize: Theme.fontBody
+                    onClicked: root.openShortcutsDialog()
                 }
             }
 

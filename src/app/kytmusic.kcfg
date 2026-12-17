@@ -127,6 +127,10 @@
       <label>Default Search filter tab (all, songs)</label>
       <default>all</default>
     </entry>
+    <entry name="EnableKeyboardShortcuts" type="Bool">
+      <label>Enable single-key keyboard shortcuts (Space, arrows, M, L, S, R, N, F, ?)</label>
+      <default>true</default>
+    </entry>
   </group>
   <group name="Scrobbling">
     <entry name="ListenBrainzEnabled" type="Bool">

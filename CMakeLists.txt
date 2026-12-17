@@ -215,6 +215,7 @@ qt_add_qml_module(kytmusic
         src/qml/dialogs/AuthDialog.qml
         src/qml/dialogs/EqualizerDialog.qml
         src/qml/dialogs/PlaylistPickerDialog.qml
+        src/qml/dialogs/ShortcutsDialog.qml
         src/qml/dialogs/SwitchVersionDialog.qml
     RESOURCES
         data/icons/org.kde.kytmusic.svg

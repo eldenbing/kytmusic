@@ -43,9 +43,22 @@ Kirigami.ApplicationWindow {
 
     property bool miniPlayerMode: false
     property bool nowPlayingOpen: false
+    property bool couchMode: false
+    property int preCouchVisibility: Window.Windowed
     property bool navCollapsed: false
     property int currentNavIndex: 0
     property real savedSearchScrollY: 0
+
+    readonly property bool modalDialogOpen: authDialog.opened
+                                           || equalizerDialog.opened
+                                           || playlistPickerDialog.opened
+                                           || switchVersionDialog.opened
+                                           || shortcutsDialog.opened
+                                           || nowPlayingSheet.dialogOpen
+
+    readonly property bool singleKeyShortcutsActive: ytmSettings.enableKeyboardShortcuts
+                                                     && !root.textInputFocused
+                                                     && !root.modalDialogOpen
 
     readonly property bool textInputFocused: {
         const item = root.activeFocusItem
@@ -235,6 +248,49 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    function enterCouchMode() {
+        if (root.couchMode) {
+            return
+        }
+        root.miniPlayerMode = false
+        if (root.visibility !== Window.FullScreen && root.visibility !== Window.Hidden) {
+            root.preCouchVisibility = root.visibility
+        }
+        nowPlayingSheet.activeTab = 1
+        nowPlayingSheet.sidePanelOpen = true
+        root.nowPlayingOpen = true
+        root.couchMode = true
+        root.showFullScreen()
+    }
+
+    function exitCouchMode() {
+        if (!root.couchMode) {
+            return
+        }
+        root.couchMode = false
+        if (root.visibility === Window.FullScreen) {
+            if (root.preCouchVisibility === Window.Maximized) {
+                root.showMaximized()
+            } else {
+                root.showNormal()
+            }
+        }
+    }
+
+    function toggleCouchMode() {
+        if (root.couchMode) {
+            root.exitCouchMode()
+        } else {
+            root.enterCouchMode()
+        }
+    }
+
+    onVisibilityChanged: function(vis) {
+        if (root.couchMode && vis !== Window.FullScreen && vis !== Window.Hidden) {
+            root.couchMode = false
+        }
+    }
+
     function handleWindowClose() {
         if (ytmSettings.closeToTray) {
             root.hide()
@@ -254,6 +310,10 @@ Kirigami.ApplicationWindow {
     }
 
     function navigateBack() {
+        if (root.couchMode) {
+            root.exitCouchMode()
+            return true
+        }
         if (root.nowPlayingOpen) {
             root.nowPlayingOpen = false
             return true
@@ -291,6 +351,9 @@ Kirigami.ApplicationWindow {
     }
 
     function navigateToSection(index) {
+        if (root.couchMode) {
+            root.exitCouchMode()
+        }
         if (pageStack.currentItem && pageStack.currentItem.objectName === "searchPage"
                 && pageStack.currentItem.flickable) {
             root.savedSearchScrollY = pageStack.currentItem.flickable.contentY
@@ -329,6 +392,9 @@ Kirigami.ApplicationWindow {
     }
 
     function openSearchAndFocus() {
+        if (root.couchMode) {
+            root.exitCouchMode()
+        }
         nowPlayingOpen = false
         if (currentNavIndex === 1 && pageStack.currentItem && pageStack.currentItem.objectName === "searchPage") {
             if (typeof pageStack.currentItem.focusSearchInput === "function") {
@@ -347,6 +413,9 @@ Kirigami.ApplicationWindow {
     }
 
     function openBrowseDetail(browseId, params) {
+        if (root.couchMode) {
+            root.exitCouchMode()
+        }
         nowPlayingOpen = false
         if (!(pageStack.currentItem && pageStack.currentItem.objectName === "detailPage")) {
             pageStack.push(detailPageComponent)
@@ -428,6 +497,7 @@ Kirigami.ApplicationWindow {
             // Left Navigation Sidebar
             Rectangle {
                 id: sidebar
+                visible: !root.couchMode
                 Layout.preferredWidth: root.navCollapsed ? Theme.sidebarCollapsedWidth : Theme.sidebarWidth
                 Layout.minimumWidth: Layout.preferredWidth
                 Layout.fillHeight: true
@@ -998,6 +1068,7 @@ Kirigami.ApplicationWindow {
 
                 HeaderBar {
                     id: headerBar
+                    visible: !root.couchMode
                     Layout.fillWidth: true
                     windowRef: root
                     showWindowControls: root.customFrameActive && root.visibility !== Window.FullScreen
@@ -1038,8 +1109,13 @@ Kirigami.ApplicationWindow {
                         id: nowPlayingSheet
                         anchors.fill: parent
                         z: 10
-                        visible: !root.miniPlayerMode && root.nowPlayingOpen
-                        onCloseRequested: root.nowPlayingOpen = false
+                        visible: !root.miniPlayerMode && (root.nowPlayingOpen || root.couchMode)
+                        couchMode: root.couchMode
+                        onCloseRequested: {
+                            root.exitCouchMode()
+                            root.nowPlayingOpen = false
+                        }
+                        onToggleCouchMode: root.toggleCouchMode()
                         onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
                         onSwitchVersionRequested: function(t) { root.openSwitchVersion(t) }
                     }
@@ -1051,7 +1127,7 @@ Kirigami.ApplicationWindow {
         PlayerBar {
             id: playerBar
             Layout.fillWidth: true
-            visible: !root.miniPlayerMode
+            visible: !root.miniPlayerMode && !root.couchMode
             nowPlayingOpen: root.nowPlayingOpen
             sidePanelOpen: nowPlayingSheet.sidePanelOpen
             activeNowPlayingTab: nowPlayingSheet.activeTab
@@ -1086,29 +1162,113 @@ Kirigami.ApplicationWindow {
     Shortcut {
         sequence: "Space"
         context: Qt.WindowShortcut
-        enabled: playbackController.hasTrack
+        enabled: root.singleKeyShortcutsActive && playbackController.hasTrack
+        onActivated: playbackController.togglePlayPause()
+    }
+
+    Shortcut {
+        sequence: "Left"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive && playbackController.hasTrack && mpvController.duration > 0
+        onActivated: mpvController.seek(Math.max(0.0, mpvController.position - 5.0))
+    }
+
+    Shortcut {
+        sequence: "Right"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive && playbackController.hasTrack && mpvController.duration > 0
+        onActivated: mpvController.seek(Math.min(mpvController.duration, mpvController.position + 5.0))
+    }
+
+    Shortcut {
+        sequence: "Up"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive
+        onActivated: mpvController.setVolume(Math.min(100, mpvController.volume + 5))
+    }
+
+    Shortcut {
+        sequence: "Down"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive
+        onActivated: mpvController.setVolume(Math.max(0, mpvController.volume - 5))
+    }
+
+    Shortcut {
+        sequence: "M"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive
+        onActivated: mpvController.setMuted(!mpvController.muted)
+    }
+
+    Shortcut {
+        sequence: "L"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive && playbackController.hasTrack
+        onActivated: playbackController.toggleLikeCurrent()
+    }
+
+    Shortcut {
+        sequence: "S"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive
+        onActivated: queueManager.toggleShuffle()
+    }
+
+    Shortcut {
+        sequence: "R"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive
+        onActivated: queueManager.cycleRepeatMode()
+    }
+
+    Shortcut {
+        sequence: "N"
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive && !root.miniPlayerMode
+        onActivated: {
+            if (root.couchMode) {
+                root.exitCouchMode()
+                root.nowPlayingOpen = false
+            } else {
+                root.nowPlayingOpen = !root.nowPlayingOpen
+            }
+        }
+    }
+
+    Shortcut {
+        sequences: ["F", "F11"]
+        context: Qt.WindowShortcut
+        enabled: root.singleKeyShortcutsActive && !root.miniPlayerMode
+        onActivated: root.toggleCouchMode()
+    }
+
+    Shortcut {
+        sequences: ["?", "F1"]
+        context: Qt.WindowShortcut
+        enabled: ytmSettings.enableKeyboardShortcuts
                  && !root.textInputFocused
                  && !authDialog.opened
                  && !equalizerDialog.opened
                  && !playlistPickerDialog.opened
                  && !switchVersionDialog.opened
                  && !nowPlayingSheet.dialogOpen
-        onActivated: playbackController.togglePlayPause()
+        onActivated: shortcutsDialog.opened ? shortcutsDialog.close() : shortcutsDialog.open()
     }
 
     Shortcut {
         sequence: "Escape"
         context: Qt.WindowShortcut
-        enabled: root.nowPlayingOpen
+        enabled: (root.nowPlayingOpen || root.couchMode)
                  && !root.miniPlayerMode
-                 && !authDialog.opened
-                 && !equalizerDialog.opened
-                 && !playlistPickerDialog.opened
-                 && !switchVersionDialog.opened
-                 && !nowPlayingSheet.dialogOpen
+                 && !root.modalDialogOpen
         onActivated: {
             if (nowPlayingSheet.lyricsSearchOpen) {
                 nowPlayingSheet.lyricsSearchOpen = false
+            } else if (nowPlayingSheet.lyricsPickerOpen) {
+                nowPlayingSheet.lyricsPickerOpen = false
+            } else if (root.couchMode) {
+                root.exitCouchMode()
             } else {
                 root.nowPlayingOpen = false
             }
@@ -1126,10 +1286,7 @@ Kirigami.ApplicationWindow {
         sequences: ["Ctrl+K", "Ctrl+F"]
         context: Qt.WindowShortcut
         enabled: !root.miniPlayerMode
-                 && !authDialog.opened
-                 && !equalizerDialog.opened
-                 && !playlistPickerDialog.opened
-                 && !switchVersionDialog.opened
+                 && !root.modalDialogOpen
         onActivated: root.openSearchAndFocus()
     }
 
@@ -1216,6 +1373,7 @@ Kirigami.ApplicationWindow {
         SettingsPage {
             onOpenAuthDialog: authDialog.open()
             onOpenEqualizer: equalizerDialog.open()
+            onOpenShortcutsDialog: shortcutsDialog.open()
         }
     }
 
@@ -1254,6 +1412,11 @@ Kirigami.ApplicationWindow {
 
     SwitchVersionDialog {
         id: switchVersionDialog
+        anchors.centerIn: Controls.Overlay.overlay
+    }
+
+    ShortcutsDialog {
+        id: shortcutsDialog
         anchors.centerIn: Controls.Overlay.overlay
     }
 }
