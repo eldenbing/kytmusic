@@ -41,6 +41,7 @@ public:
                    const QString &params,
                    const QString &continuation,
                    NextCallback cb);
+    void fetchTrackMetadataBatch(const QStringList &videoIds, TrackListCallback cb);
     void fetchLyrics(const TrackItem &track, const QString &lyricsBrowseId, LyricsCallback cb);
     void searchLyricsManual(const QString &title,
                             const QString &artist,

@@ -51,7 +51,7 @@ QVariant TrackListModel::data(const QModelIndex &index, int role) const
     case DurationSecondsRole:
         return t.durationSeconds;
     case DurationTextRole:
-        return t.durationText.isEmpty() ? formatDuration(t.durationSeconds) : t.durationText;
+        return !t.durationText.isEmpty() ? t.durationText : (t.durationSeconds > 0 ? formatDuration(t.durationSeconds) : QString());
     case ThumbnailUrlRole:
         return t.thumbnailUrl;
     case ImageSourceRole:
@@ -338,6 +338,12 @@ void TrackListModel::updateTrackArtwork(const QString &videoId, const TrackItem 
         if (!m_sourceTracks.at(i).isExplicit && upgraded.isExplicit) {
             m_sourceTracks[i].isExplicit = true;
         }
+        if (m_sourceTracks.at(i).durationSeconds <= 0 && upgraded.durationSeconds > 0) {
+            m_sourceTracks[i].durationSeconds = upgraded.durationSeconds;
+            m_sourceTracks[i].durationText = upgraded.durationText.isEmpty()
+                                                 ? formatDuration(upgraded.durationSeconds)
+                                                 : upgraded.durationText;
+        }
     }
     for (int i = 0; i < m_tracks.size(); ++i) {
         if (m_tracks.at(i).videoId != videoId) {
@@ -363,11 +369,60 @@ void TrackListModel::updateTrackArtwork(const QString &videoId, const TrackItem 
             m_tracks[i].isExplicit = true;
             changed = true;
         }
+        if (m_tracks.at(i).durationSeconds <= 0 && upgraded.durationSeconds > 0) {
+            m_tracks[i].durationSeconds = upgraded.durationSeconds;
+            m_tracks[i].durationText = upgraded.durationText.isEmpty()
+                                           ? formatDuration(upgraded.durationSeconds)
+                                           : upgraded.durationText;
+            changed = true;
+        }
         if (changed) {
             const QModelIndex idx = createIndex(i, 0);
             emit dataChanged(idx, idx,
                              {ThumbnailUrlRole, ImageSourceRole, AlbumTitleRole, AlbumBrowseIdRole,
-                              IsExplicitRole, IsVideoRole, TrackMapRole});
+                              DurationSecondsRole, DurationTextRole, IsExplicitRole, IsVideoRole, TrackMapRole});
+        }
+    }
+}
+
+void TrackListModel::updateTrackMetadata(const QString &videoId, const TrackItem &meta)
+{
+    if (videoId.isEmpty()) {
+        return;
+    }
+    const QString durText = meta.durationText.isEmpty() && meta.durationSeconds > 0
+                                ? formatDuration(meta.durationSeconds)
+                                : meta.durationText;
+    for (int i = 0; i < m_sourceTracks.size(); ++i) {
+        if (m_sourceTracks.at(i).videoId != videoId) {
+            continue;
+        }
+        if (m_sourceTracks.at(i).durationSeconds <= 0 && meta.durationSeconds > 0) {
+            m_sourceTracks[i].durationSeconds = meta.durationSeconds;
+            m_sourceTracks[i].durationText = durText;
+        }
+        if (m_sourceTracks.at(i).album.title.isEmpty() && !meta.album.title.isEmpty()) {
+            m_sourceTracks[i].album = meta.album;
+        }
+    }
+    for (int i = 0; i < m_tracks.size(); ++i) {
+        if (m_tracks.at(i).videoId != videoId) {
+            continue;
+        }
+        bool changed = false;
+        if (m_tracks.at(i).durationSeconds <= 0 && meta.durationSeconds > 0) {
+            m_tracks[i].durationSeconds = meta.durationSeconds;
+            m_tracks[i].durationText = durText;
+            changed = true;
+        }
+        if (m_tracks.at(i).album.title.isEmpty() && !meta.album.title.isEmpty()) {
+            m_tracks[i].album = meta.album;
+            changed = true;
+        }
+        if (changed) {
+            const QModelIndex idx = createIndex(i, 0);
+            emit dataChanged(idx, idx,
+                             {DurationSecondsRole, DurationTextRole, AlbumTitleRole, AlbumBrowseIdRole, TrackMapRole});
         }
     }
 }

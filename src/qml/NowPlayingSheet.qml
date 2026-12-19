@@ -1056,6 +1056,7 @@ Item {
 
                                         Controls.Label {
                                             text: qRow.durationText
+                                            visible: text.length > 0
                                             color: Theme.textMuted
                                             font.pixelSize: Theme.fontSm
                                         }

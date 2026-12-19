@@ -323,6 +323,7 @@ Item {
             Layout.alignment: Qt.AlignVCenter
             horizontalAlignment: Text.AlignRight
             text: root.trackData.durationText || ""
+            visible: text.length > 0
             color: Theme.textMuted
             font.pixelSize: Theme.fontSm
         }

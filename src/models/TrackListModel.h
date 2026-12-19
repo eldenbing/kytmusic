@@ -60,6 +60,7 @@ public:
     bool moveTrack(int fromIndex, int toIndex);
     void updateLikeStatus(const QString &videoId, const QString &rating);
     void updateTrackArtwork(const QString &videoId, const TrackItem &upgraded);
+    void updateTrackMetadata(const QString &videoId, const TrackItem &meta);
 
     int totalCount() const { return m_sourceTracks.size(); }
     QString filterText() const { return m_filterText; }

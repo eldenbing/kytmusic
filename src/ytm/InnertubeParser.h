@@ -17,6 +17,7 @@ public:
     static QList<SearchSuggestion> parseSearchSuggestions(const QJsonObject &root);
     static BrowseDetailData parseBrowseDetail(const QJsonObject &root, const QString &browseId);
     static NextQueueData parseNext(const QJsonObject &root);
+    static QList<TrackItem> parseQueueMetadata(const QJsonObject &root);
     static LyricsData parseLyrics(const QJsonObject &root);
     static CreditsData parseCredits(const QJsonObject &root);
     static CreditsData parseTopicDescriptionCredits(const QString &description,

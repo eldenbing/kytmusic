@@ -296,6 +296,11 @@ private:
     void applyResolvedArtworkToModels(const QString &videoId, const TrackItem &upgraded);
     void applyCachedArtworkOverrides(QList<TrackItem> &tracks) const;
     void applyCachedArtworkOverrides(QList<HomeShelf> &shelves) const;
+    void applyCachedMetadata(QList<TrackItem> &tracks) const;
+    void applyCachedMetadata(QList<HomeShelf> &shelves) const;
+    void applyResolvedMetadataToModels(const TrackItem &meta);
+    void enqueueMissingDurationEnrichment(const QList<TrackItem> &tracks);
+    void enqueueMissingDurationEnrichment(const QList<HomeShelf> &shelves);
     void resetArtworkEnrichmentQueue();
     void enqueueVideoArtworkEnrichment(const QList<TrackItem> &tracks, quint64 generation);
     void enqueueVideoArtworkEnrichment(const QList<HomeShelf> &shelves, quint64 generation);
@@ -413,6 +418,8 @@ private:
     QHash<QString, TrackItem> m_resolvedTrackOverrides;
     QSet<QString> m_artworkLookupAttempted;
     QList<TrackItem> m_pendingArtworkTracks;
+    QHash<QString, TrackItem> m_metadataCache;
+    QSet<QString> m_metadataLookupAttempted;
     quint64 m_artworkEnrichGen = 0;
     int m_artworkEnrichInFlight = 0;
 

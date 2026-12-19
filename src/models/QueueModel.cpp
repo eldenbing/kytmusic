@@ -43,7 +43,7 @@ QVariant QueueModel::data(const QModelIndex &index, int role) const
     case ArtistDisplayRole:
         return t.artistDisplay();
     case DurationTextRole:
-        return t.durationText.isEmpty() ? formatDuration(t.durationSeconds) : t.durationText;
+        return !t.durationText.isEmpty() ? t.durationText : (t.durationSeconds > 0 ? formatDuration(t.durationSeconds) : QString());
     case ThumbnailUrlRole:
         return t.thumbnailUrl;
     case ImageSourceRole:

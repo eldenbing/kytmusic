@@ -223,11 +223,13 @@ void AppController::loadHome(const QString &params)
         }
         QList<HomeShelf> shelves = data.shelves;
         applyCachedArtworkOverrides(shelves);
+        applyCachedMetadata(shelves);
         m_homeModel->setShelves(shelves);
         m_homeContinuation = data.continuation;
         emit homeStateChanged();
         resetArtworkEnrichmentQueue();
         enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+        enqueueMissingDurationEnrichment(shelves);
 
         if (!m_homeContinuation.isEmpty() && m_homeModel->rowCount() < 8) {
             autoLoadHomeContinuations(reqId, 2);
@@ -250,10 +252,12 @@ void AppController::autoLoadHomeContinuations(quint64 reqId, int remainingPages)
         }
         QList<HomeShelf> shelves = data.shelves;
         applyCachedArtworkOverrides(shelves);
+        applyCachedMetadata(shelves);
         m_homeModel->appendShelves(shelves);
         m_homeContinuation = data.continuation;
         emit homeStateChanged();
         enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+        enqueueMissingDurationEnrichment(shelves);
         if (!m_homeContinuation.isEmpty() && m_homeModel->rowCount() < 8) {
             autoLoadHomeContinuations(reqId, remainingPages - 1);
         }
@@ -277,9 +281,11 @@ void AppController::loadMoreHome()
         if (err.isEmpty()) {
             QList<HomeShelf> shelves = data.shelves;
             applyCachedArtworkOverrides(shelves);
+            applyCachedMetadata(shelves);
             m_homeModel->appendShelves(shelves);
             m_homeContinuation = data.continuation;
             enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+            enqueueMissingDurationEnrichment(shelves);
         } else {
             m_homeContinuation.clear();
         }
@@ -351,6 +357,9 @@ void AppController::applySearchResults(const SearchResultsData &data)
     applyCachedArtworkOverrides(tracks);
     applyCachedArtworkOverrides(videoTracks);
     applyCachedArtworkOverrides(shelves);
+    applyCachedMetadata(tracks);
+    applyCachedMetadata(videoTracks);
+    applyCachedMetadata(shelves);
 
     m_searchTracksModel->setTracks(tracks);
     m_searchVideosModel->setTracks(videoTracks);
@@ -358,6 +367,9 @@ void AppController::applySearchResults(const SearchResultsData &data)
     m_searchContinuation = data.continuation;
     enqueueVideoArtworkEnrichment(tracks, m_artworkEnrichGen);
     enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+    enqueueMissingDurationEnrichment(tracks);
+    enqueueMissingDurationEnrichment(videoTracks);
+    enqueueMissingDurationEnrichment(shelves);
 }
 
 void AppController::performSearch(const QString &query, const QString &params)
@@ -453,6 +465,9 @@ void AppController::loadMoreSearch()
                           applyCachedArtworkOverrides(tracks);
                           applyCachedArtworkOverrides(videoTracks);
                           applyCachedArtworkOverrides(shelves);
+                          applyCachedMetadata(tracks);
+                          applyCachedMetadata(videoTracks);
+                          applyCachedMetadata(shelves);
 
                           auto filterNewTracks = [](TrackListModel *model, const QList<TrackItem> &incoming) {
                               QSet<QString> seen;
@@ -487,6 +502,9 @@ void AppController::loadMoreSearch()
                           m_searchContinuation = data.continuation;
                           enqueueVideoArtworkEnrichment(newTracks, m_artworkEnrichGen);
                           enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+                          enqueueMissingDurationEnrichment(newTracks);
+                          enqueueMissingDurationEnrichment(newVideos);
+                          enqueueMissingDurationEnrichment(shelves);
                       } else {
                           m_searchContinuation.clear();
                       }
@@ -634,6 +652,8 @@ void AppController::loadLibraryTab(int tabIndex)
         QList<HomeShelf> shelves = data.shelves;
         applyCachedArtworkOverrides(tracks);
         applyCachedArtworkOverrides(shelves);
+        applyCachedMetadata(tracks);
+        applyCachedMetadata(shelves);
         if (tabIndex == 0) {
             m_cachedLikedTracks = tracks;
             m_likedSongsCached = true;
@@ -649,6 +669,8 @@ void AppController::loadLibraryTab(int tabIndex)
         resetArtworkEnrichmentQueue();
         enqueueVideoArtworkEnrichment(tracks, m_artworkEnrichGen);
         enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+        enqueueMissingDurationEnrichment(tracks);
+        enqueueMissingDurationEnrichment(shelves);
     });
 }
 
@@ -673,6 +695,8 @@ void AppController::loadMoreLibrary()
                                QList<HomeShelf> shelves = data.shelves;
                                applyCachedArtworkOverrides(tracks);
                                applyCachedArtworkOverrides(shelves);
+                               applyCachedMetadata(tracks);
+                               applyCachedMetadata(shelves);
                                if (tabIndex == 0) {
                                    m_cachedLikedTracks.append(tracks);
                                    registerKnownSavedTracks(tracks);
@@ -686,6 +710,8 @@ void AppController::loadMoreLibrary()
                                m_libraryContinuation = data.continuation;
                                enqueueVideoArtworkEnrichment(tracks, m_artworkEnrichGen);
                                enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+                               enqueueMissingDurationEnrichment(tracks);
+                               enqueueMissingDurationEnrichment(shelves);
                            } else {
                                m_libraryContinuation.clear();
                            }
@@ -832,6 +858,8 @@ void AppController::openDetailInternal(const QString &browseId, const QString &p
         QList<HomeShelf> shelves = data.shelves;
         applyCachedArtworkOverrides(tracks);
         applyCachedArtworkOverrides(shelves);
+        applyCachedMetadata(tracks);
+        applyCachedMetadata(shelves);
         if (inUserLibrary || isPlaylistPinned(data.browseId)) {
             registerKnownSavedTracks(tracks);
         }
@@ -845,6 +873,8 @@ void AppController::openDetailInternal(const QString &browseId, const QString &p
         resetArtworkEnrichmentQueue();
         enqueueVideoArtworkEnrichment(tracks, m_artworkEnrichGen);
         enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+        enqueueMissingDurationEnrichment(tracks);
+        enqueueMissingDurationEnrichment(shelves);
 
         if (m_artwork && !heroArtworkUrl.isEmpty()) {
             const QPointer<AppController> self(this);
@@ -880,6 +910,8 @@ void AppController::loadMoreDetail()
                                QList<HomeShelf> shelves = data.shelves;
                                applyCachedArtworkOverrides(tracks);
                                applyCachedArtworkOverrides(shelves);
+                               applyCachedMetadata(tracks);
+                               applyCachedMetadata(shelves);
                                m_detailTracksModel->appendTracks(tracks);
                                if ((m_currentDetail.isPlaylist || m_currentDetail.browseId.startsWith(QStringLiteral("VL")))
                                    && !m_currentDetail.playlistId.isEmpty() && !tracks.isEmpty()) {
@@ -889,6 +921,8 @@ void AppController::loadMoreDetail()
                                m_detailContinuation = data.continuation;
                                enqueueVideoArtworkEnrichment(tracks, m_artworkEnrichGen);
                                enqueueVideoArtworkEnrichment(shelves, m_artworkEnrichGen);
+                               enqueueMissingDurationEnrichment(tracks);
+                               enqueueMissingDurationEnrichment(shelves);
                            } else {
                                m_detailContinuation.clear();
                            }
@@ -1630,6 +1664,141 @@ void AppController::applyCachedArtworkOverrides(QList<HomeShelf> &shelves) const
                 item.isExplicit = true;
             }
         }
+    }
+}
+
+void AppController::applyCachedMetadata(QList<TrackItem> &tracks) const
+{
+    for (TrackItem &t : tracks) {
+        if (t.videoId.isEmpty() || !m_metadataCache.contains(t.videoId)) {
+            continue;
+        }
+        const TrackItem &meta = m_metadataCache.value(t.videoId);
+        if (t.durationSeconds <= 0 && meta.durationSeconds > 0) {
+            t.durationSeconds = meta.durationSeconds;
+            t.durationText = meta.durationText.isEmpty() ? formatDuration(meta.durationSeconds) : meta.durationText;
+        }
+        if (t.album.title.isEmpty() && !meta.album.title.isEmpty()) {
+            t.album = meta.album;
+        }
+    }
+}
+
+void AppController::applyCachedMetadata(QList<HomeShelf> &shelves) const
+{
+    for (HomeShelf &shelf : shelves) {
+        for (ShelfItem &item : shelf.items) {
+            if (item.videoId.isEmpty() || !m_metadataCache.contains(item.videoId)) {
+                continue;
+            }
+            const TrackItem &meta = m_metadataCache.value(item.videoId);
+            if (item.durationSeconds <= 0 && meta.durationSeconds > 0) {
+                item.durationSeconds = meta.durationSeconds;
+                item.durationText = meta.durationText.isEmpty() ? formatDuration(meta.durationSeconds) : meta.durationText;
+            }
+            if (item.album.title.isEmpty() && !meta.album.title.isEmpty()) {
+                item.album = meta.album;
+            }
+        }
+    }
+}
+
+void AppController::applyResolvedMetadataToModels(const TrackItem &meta)
+{
+    if (meta.videoId.isEmpty()) {
+        return;
+    }
+    m_searchTracksModel->updateTrackMetadata(meta.videoId, meta);
+    m_searchVideosModel->updateTrackMetadata(meta.videoId, meta);
+    m_libraryTracksModel->updateTrackMetadata(meta.videoId, meta);
+    m_detailTracksModel->updateTrackMetadata(meta.videoId, meta);
+    m_discoverHistoryModel->updateTrackMetadata(meta.videoId, meta);
+
+    m_homeModel->updateItemMetadata(meta.videoId, meta.durationSeconds, meta.durationText, meta.album);
+    m_searchShelvesModel->updateItemMetadata(meta.videoId, meta.durationSeconds, meta.durationText, meta.album);
+    m_libraryShelvesModel->updateItemMetadata(meta.videoId, meta.durationSeconds, meta.durationText, meta.album);
+    m_detailShelvesModel->updateItemMetadata(meta.videoId, meta.durationSeconds, meta.durationText, meta.album);
+    m_relatedModel->updateItemMetadata(meta.videoId, meta.durationSeconds, meta.durationText, meta.album);
+
+    if (m_hasSearchTopResult
+        && m_searchTopResult.value(QStringLiteral("videoId")).toString() == meta.videoId
+        && m_searchTopResult.value(QStringLiteral("durationSeconds")).toInt() <= 0
+        && meta.durationSeconds > 0) {
+        m_searchTopResult.insert(QStringLiteral("durationSeconds"), meta.durationSeconds);
+        m_searchTopResult.insert(QStringLiteral("durationText"),
+                                 meta.durationText.isEmpty() ? formatDuration(meta.durationSeconds) : meta.durationText);
+        if (m_searchTopResult.value(QStringLiteral("albumTitle")).toString().isEmpty() && !meta.album.title.isEmpty()) {
+            m_searchTopResult.insert(QStringLiteral("albumTitle"), meta.album.title);
+            m_searchTopResult.insert(QStringLiteral("albumBrowseId"), meta.album.browseId);
+        }
+        emit searchStateChanged();
+    }
+}
+
+void AppController::enqueueMissingDurationEnrichment(const QList<TrackItem> &tracks)
+{
+    if (!m_ytm || tracks.isEmpty()) {
+        return;
+    }
+    if (m_metadataCache.size() > 2000) {
+        m_metadataCache.clear();
+        m_metadataLookupAttempted.clear();
+    }
+
+    QStringList missingIds;
+    QSet<QString> seen;
+    for (const TrackItem &t : tracks) {
+        if (t.videoId.isEmpty() || t.durationSeconds > 0 || !t.durationText.isEmpty()) {
+            continue;
+        }
+        if (PlaybackController::isPrivateOrUploadedTrack(t)) {
+            continue;
+        }
+        if (m_metadataCache.contains(t.videoId)
+            || m_metadataLookupAttempted.contains(t.videoId)
+            || seen.contains(t.videoId)) {
+            continue;
+        }
+        seen.insert(t.videoId);
+        missingIds.append(t.videoId);
+    }
+
+    for (int offset = 0; offset < missingIds.size(); offset += 25) {
+        const QStringList batch = missingIds.mid(offset, 25);
+        for (const QString &id : batch) {
+            m_metadataLookupAttempted.insert(id);
+        }
+        const QPointer<AppController> self(this);
+        m_ytm->fetchTrackMetadataBatch(batch, [self](const QList<TrackItem> &resolved, const QString &err) {
+            if (!self || !err.isEmpty()) {
+                return;
+            }
+            for (const TrackItem &t : resolved) {
+                if (t.videoId.isEmpty() || t.durationSeconds <= 0) {
+                    continue;
+                }
+                self->m_metadataCache.insert(t.videoId, t);
+                self->applyResolvedMetadataToModels(t);
+            }
+        });
+    }
+}
+
+void AppController::enqueueMissingDurationEnrichment(const QList<HomeShelf> &shelves)
+{
+    QList<TrackItem> shelfTracks;
+    for (const HomeShelf &shelf : shelves) {
+        if (!shelf.isTrackShelf) {
+            continue;
+        }
+        for (const ShelfItem &item : shelf.items) {
+            if (item.kind == ShelfItem::Kind::Track) {
+                shelfTracks.append(item.toTrackItem());
+            }
+        }
+    }
+    if (!shelfTracks.isEmpty()) {
+        enqueueMissingDurationEnrichment(shelfTracks);
     }
 }
 
@@ -2679,7 +2848,7 @@ void AppController::loadListeningStats(const QString &timeframe)
             {QStringLiteral("thumbnailUrl"), t.thumbnailUrl},
             {QStringLiteral("imageSource"), artworkUrlFor(t.thumbnailUrl)},
             {QStringLiteral("durationSeconds"), t.durationSeconds},
-            {QStringLiteral("durationText"), formatDuration(t.durationSeconds)},
+            {QStringLiteral("durationText"), t.durationSeconds > 0 ? formatDuration(t.durationSeconds) : QString()},
             {QStringLiteral("playCount"), t.playCount},
             {QStringLiteral("listenedSeconds"), t.totalListenedSeconds},
             {QStringLiteral("listenedFormatted"), formatDurationHuman(t.totalListenedSeconds)},

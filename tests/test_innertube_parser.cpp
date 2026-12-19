@@ -1773,6 +1773,74 @@ private slots:
         QCOMPARE(libSongs.tracks.size(), 1);
         QCOMPARE(libSongs.tracks.first().likeStatus, QStringLiteral("INDIFFERENT"));
     }
+
+    void testQueueMetadataAndUnknownDurationFormatting()
+    {
+        const QByteArray queueRaw = R"json({
+          "queueDatas": [
+            {
+              "content": {
+                "playlistPanelVideoRenderer": {
+                  "videoId": "vid_direct_1",
+                  "title": { "runs": [{ "text": "Big Poppa (2005 Remaster)" }] },
+                  "lengthText": { "runs": [{ "text": "4:13" }] },
+                  "longBylineText": {
+                    "runs": [
+                      { "text": "The Notorious B.I.G.", "navigationEndpoint": { "browseEndpoint": { "browseId": "UC_big" } } },
+                      { "text": " • " },
+                      { "text": "Ready to Die", "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_rtd" } } },
+                      { "text": " • " },
+                      { "text": "1994" }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "content": {
+                "playlistPanelVideoWrapperRenderer": {
+                  "primaryRenderer": {
+                    "playlistPanelVideoRenderer": {
+                      "videoId": "vid_wrapped_2",
+                      "title": { "runs": [{ "text": "Hypnotize" }] },
+                      "lengthText": { "runs": [{ "text": "3:50" }] },
+                      "longBylineText": {
+                        "runs": [
+                          { "text": "The Notorious B.I.G.", "navigationEndpoint": { "browseEndpoint": { "browseId": "UC_big" } } },
+                          { "text": " • " },
+                          { "text": "Life After Death", "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_lad" } } }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        })json";
+
+        const QList<TrackItem> parsed = InnertubeParser::parseQueueMetadata(QJsonDocument::fromJson(queueRaw).object());
+        QCOMPARE(parsed.size(), 2);
+        QCOMPARE(parsed[0].videoId, QStringLiteral("vid_direct_1"));
+        QCOMPARE(parsed[0].durationSeconds, 253);
+        QCOMPARE(parsed[0].durationText, QStringLiteral("4:13"));
+        QCOMPARE(parsed[0].album.title, QStringLiteral("Ready to Die"));
+        QCOMPARE(parsed[1].videoId, QStringLiteral("vid_wrapped_2"));
+        QCOMPARE(parsed[1].durationSeconds, 230);
+        QCOMPARE(parsed[1].durationText, QStringLiteral("3:50"));
+        QCOMPARE(parsed[1].album.browseId, QStringLiteral("MPREb_lad"));
+
+        TrackItem unknownDur;
+        unknownDur.videoId = QStringLiteral("vid_unknown");
+        unknownDur.title = QStringLiteral("Unknown Length Track");
+        QCOMPARE(unknownDur.toVariantMap().value(QStringLiteral("durationText")).toString(), QString());
+
+        TrackItem knownDur;
+        knownDur.videoId = QStringLiteral("vid_known");
+        knownDur.title = QStringLiteral("Known Length Track");
+        knownDur.durationSeconds = 253;
+        QCOMPARE(knownDur.toVariantMap().value(QStringLiteral("durationText")).toString(), QStringLiteral("4:13"));
+    }
 };
 
 QTEST_MAIN(TestInnertubeParser)

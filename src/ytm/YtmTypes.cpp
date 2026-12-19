@@ -130,7 +130,7 @@ QVariantMap TrackItem::toVariantMap() const
         {QStringLiteral("albumTitle"), album.title},
         {QStringLiteral("albumBrowseId"), album.browseId},
         {QStringLiteral("durationSeconds"), durationSeconds},
-        {QStringLiteral("durationText"), durationText.isEmpty() ? formatDuration(durationSeconds) : durationText},
+        {QStringLiteral("durationText"), !durationText.isEmpty() ? durationText : (durationSeconds > 0 ? formatDuration(durationSeconds) : QString())},
         {QStringLiteral("thumbnailUrl"), thumbnailUrl},
         {QStringLiteral("isExplicit"), isExplicit},
         {QStringLiteral("isVideo"), isVideo},

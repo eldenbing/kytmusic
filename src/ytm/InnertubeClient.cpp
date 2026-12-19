@@ -478,6 +478,37 @@ void InnertubeClient::fetchNext(const QString &videoId,
     });
 }
 
+void InnertubeClient::fetchTrackMetadataBatch(const QStringList &videoIds, TrackListCallback cb)
+{
+    QJsonArray idsArr;
+    QSet<QString> seen;
+    for (const QString &raw : videoIds) {
+        const QString id = raw.trimmed();
+        if (id.isEmpty() || seen.contains(id)) {
+            continue;
+        }
+        seen.insert(id);
+        idsArr.append(id);
+        if (idsArr.size() >= 25) {
+            break;
+        }
+    }
+    if (idsArr.isEmpty()) {
+        cb({}, QString());
+        return;
+    }
+
+    const QJsonObject body{{QStringLiteral("videoIds"), idsArr}};
+    postInnertube(QStringLiteral("music/get_queue"), body, QString(),
+                  [cb = std::move(cb)](const QJsonObject &root, const QString &err) {
+                      if (!err.isEmpty()) {
+                          cb({}, err);
+                          return;
+                      }
+                      cb(InnertubeParser::parseQueueMetadata(root), QString());
+                  });
+}
+
 void InnertubeClient::fetchLyrics(const TrackItem &track, const QString &lyricsBrowseId, LyricsCallback cb)
 {
     const bool useLrcLib = KytMusicSettings::self()->lrcLibFallback();

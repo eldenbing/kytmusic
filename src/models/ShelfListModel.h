@@ -36,6 +36,10 @@ public:
                            const QString &thumbnailUrl,
                            bool isVideo,
                            bool isExplicit);
+    void updateItemMetadata(const QString &videoId,
+                            int durationSeconds,
+                            const QString &durationText,
+                            const AlbumRef &album);
 
     const QList<HomeShelf> &shelves() const { return m_shelves; }
 

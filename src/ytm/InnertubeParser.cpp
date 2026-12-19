@@ -2619,4 +2619,32 @@ CreditsData InnertubeParser::parseTopicDescriptionCredits(const QString &descrip
     return credits;
 }
 
+QList<TrackItem> InnertubeParser::parseQueueMetadata(const QJsonObject &root)
+{
+    QList<TrackItem> out;
+    const QJsonArray queueDatas = root.value(QStringLiteral("queueDatas")).toArray();
+    for (const auto &val : queueDatas) {
+        const QJsonObject content = val.toObject().value(QStringLiteral("content")).toObject();
+        QJsonObject panel;
+        if (content.contains(QStringLiteral("playlistPanelVideoRenderer"))) {
+            panel = content.value(QStringLiteral("playlistPanelVideoRenderer")).toObject();
+        } else if (content.contains(QStringLiteral("playlistPanelVideoWrapperRenderer"))) {
+            panel = content.value(QStringLiteral("playlistPanelVideoWrapperRenderer"))
+                        .toObject()
+                        .value(QStringLiteral("primaryRenderer"))
+                        .toObject()
+                        .value(QStringLiteral("playlistPanelVideoRenderer"))
+                        .toObject();
+        }
+        if (panel.isEmpty()) {
+            continue;
+        }
+        TrackItem t = parsePlaylistPanelVideo(panel);
+        if (t.isValid()) {
+            out.append(std::move(t));
+        }
+    }
+    return out;
+}
+
 } // namespace KytMusic

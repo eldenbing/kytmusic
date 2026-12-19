@@ -171,4 +171,39 @@ void ShelfListModel::updateItemArtwork(const QString &videoId,
     }
 }
 
+void ShelfListModel::updateItemMetadata(const QString &videoId,
+                                        int durationSeconds,
+                                        const QString &durationText,
+                                        const AlbumRef &album)
+{
+    if (videoId.isEmpty() || (durationSeconds <= 0 && album.title.isEmpty())) {
+        return;
+    }
+    const QString resolvedDurText = durationText.isEmpty() && durationSeconds > 0
+                                        ? formatDuration(durationSeconds)
+                                        : durationText;
+    for (int sIdx = 0; sIdx < m_shelves.size(); ++sIdx) {
+        bool shelfChanged = false;
+        auto &items = m_shelves[sIdx].items;
+        for (int i = 0; i < items.size(); ++i) {
+            if (items.at(i).videoId != videoId) {
+                continue;
+            }
+            if (items.at(i).durationSeconds <= 0 && durationSeconds > 0) {
+                items[i].durationSeconds = durationSeconds;
+                items[i].durationText = resolvedDurText;
+                shelfChanged = true;
+            }
+            if (items.at(i).album.title.isEmpty() && !album.title.isEmpty()) {
+                items[i].album = album;
+                shelfChanged = true;
+            }
+        }
+        if (shelfChanged) {
+            const QModelIndex idx = createIndex(sIdx, 0);
+            emit dataChanged(idx, idx, {ItemsRole});
+        }
+    }
+}
+
 } // namespace KytMusic
