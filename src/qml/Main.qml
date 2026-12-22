@@ -44,8 +44,6 @@ Kirigami.ApplicationWindow {
     property bool miniPlayerMode: false
     property bool nowPlayingOpen: false
     property bool couchMode: false
-    property int preCouchVisibility: Window.Windowed
-    property int lastNonFullScreenVisibility: Window.Windowed
     property bool couchTransitioning: false
     property bool navCollapsed: false
     property int currentNavIndex: 0
@@ -125,6 +123,9 @@ Kirigami.ApplicationWindow {
     }
 
     function libraryTabForNavIndex(idx) {
+        if (idx === 5) {
+            return -1
+        }
         if (idx >= 2 && idx <= 7) {
             return idx - 2
         }
@@ -149,7 +150,6 @@ Kirigami.ApplicationWindow {
         case 2: return i18n("Liked Songs")
         case 3: return i18n("Playlists")
         case 4: return i18n("Albums")
-        case 5: return i18n("Artists")
         case 6: return i18n("History")
         case 7: return i18n("Uploads")
         case 8: return i18n("Settings")
@@ -376,35 +376,19 @@ Kirigami.ApplicationWindow {
         onTriggered: root.couchTransitioning = false
     }
 
-    Timer {
-        id: couchRestoreMaxTimer
-        interval: 90
-        repeat: false
-        onTriggered: {
-            if (!root.couchMode && root.preCouchVisibility === Window.Maximized
-                    && root.visibility !== Window.Maximized) {
-                root.showMaximized()
-            }
-        }
-    }
-
     function enterCouchMode() {
         root.clearTextInputFocus()
         if (root.couchMode) {
             return
         }
         root.miniPlayerMode = false
-        root.preCouchVisibility = (root.visibility === Window.Maximized
-                                     || root.lastNonFullScreenVisibility === Window.Maximized)
-                                    ? Window.Maximized
-                                    : Window.Windowed
         root.couchTransitioning = true
         couchTransitionTimer.restart()
         nowPlayingSheet.activeTab = 1
         nowPlayingSheet.sidePanelOpen = true
         root.nowPlayingOpen = true
         root.couchMode = true
-        root.showFullScreen()
+        appController.setWindowFullScreenPreservingState(root, true)
     }
 
     function exitCouchMode() {
@@ -414,12 +398,7 @@ Kirigami.ApplicationWindow {
         root.couchTransitioning = true
         root.couchMode = false
         couchTransitionTimer.restart()
-        if (root.preCouchVisibility === Window.Maximized) {
-            root.visibility = Window.Maximized
-            couchRestoreMaxTimer.restart()
-        } else {
-            root.showNormal()
-        }
+        appController.setWindowFullScreenPreservingState(root, false)
     }
 
     function toggleCouchMode() {
@@ -431,10 +410,6 @@ Kirigami.ApplicationWindow {
     }
 
     onVisibilityChanged: function(vis) {
-        if (!root.couchMode && !root.couchTransitioning
-                && (vis === Window.Maximized || vis === Window.Windowed)) {
-            root.lastNonFullScreenVisibility = vis
-        }
         if (root.couchMode && !root.couchTransitioning
                 && vis !== Window.FullScreen && vis !== Window.Hidden) {
             root.couchMode = false
@@ -927,7 +902,6 @@ Kirigami.ApplicationWindow {
                                        ? [
                                            { idx: 2, label: i18n("Liked Songs"), icon: "love" },
                                            { idx: 4, label: i18n("Albums"), icon: "media-album-cover" },
-                                           { idx: 5, label: i18n("Artists"), icon: "view-media-artist" },
                                            { idx: 3, label: i18n("Playlists"), icon: "view-media-playlist" },
                                            { idx: 10, label: i18n("Downloads"), icon: "download" }
                                        ]

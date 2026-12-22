@@ -272,7 +272,13 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.closeRequested()
+                    onClicked: {
+                        if (root.couchMode) {
+                            root.toggleCouchMode()
+                        } else {
+                            root.closeRequested()
+                        }
+                    }
                 }
             }
 

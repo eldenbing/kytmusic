@@ -15,6 +15,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class QWindow;
+
 namespace KytMusic {
 
 class ArtworkCache;
@@ -73,7 +75,6 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList pinnedPlaylists READ pinnedPlaylists NOTIFY pinnedPlaylistsChanged)
     Q_PROPERTY(QVariantList libraryAlbums READ libraryAlbums NOTIFY libraryAlbumsChanged)
     Q_PROPERTY(int savedAlbumsRevision READ savedAlbumsRevision NOTIFY libraryAlbumsChanged)
-    Q_PROPERTY(QVariantList libraryArtists READ libraryArtists NOTIFY libraryArtistsChanged)
 
     // Liked Songs Triage state
     Q_PROPERTY(QVariantList triageTracks READ triageTracks NOTIFY triageStateChanged)
@@ -166,7 +167,6 @@ public:
     QVariantList pinnedPlaylists() const;
     QVariantList libraryAlbums() const;
     int savedAlbumsRevision() const { return m_savedAlbumsRevision; }
-    QVariantList libraryArtists() const;
 
     QVariantList triageTracks() const { return m_triageTracks; }
     bool triageLoadingAll() const { return m_triageLoadingAll; }
@@ -254,14 +254,13 @@ public:
     Q_INVOKABLE void playAlbumFromCard(const QVariantMap &albumMap, bool shuffled = false, bool playNext = false);
     Q_INVOKABLE void startAlbumRadioFromCard(const QVariantMap &albumMap);
 
-    // Artists follow & Liked Songs Triage
-    Q_INVOKABLE bool isArtistFollowed(const QString &channelId) const;
-    Q_INVOKABLE void toggleFollowArtist(const QString &channelId, const QString &artistName, bool currentlyFollowing);
+    // Liked Songs Triage & Window Fullscreen Helper
     Q_INVOKABLE void prepareLikedTriage();
     Q_INVOKABLE void loadAllLikedForTriage();
     Q_INVOKABLE void cancelTriageLoad();
     Q_INVOKABLE void previewTriageTrack(const QVariantMap &trackMap);
     Q_INVOKABLE void applyLikedTriageRemovals(const QStringList &videoIds);
+    Q_INVOKABLE void setWindowFullScreenPreservingState(QWindow *window, bool fullScreen);
 
     // Playlist duplicate check & editing
     Q_INVOKABLE void preparePlaylistPickerForTrack(const QVariantMap &trackMap);
@@ -298,7 +297,6 @@ signals:
     void userPlaylistsChanged();
     void pickerPlaylistsChanged();
     void libraryAlbumsChanged();
-    void libraryArtistsChanged();
     void triageStateChanged();
     void triageApplyCompleted(int removedCount, int failedCount);
     void pinnedPlaylistsChanged();
@@ -338,7 +336,6 @@ private:
     void pumpVideoArtworkEnrichment();
     void refreshPinnedPlaylists();
     void rebuildLibraryAlbums();
-    void rebuildLibraryArtists();
     void rebuildTriageTracksVariant();
     void fetchNextLikedTriagePage(quint64 gen, int remainingPages);
     void applyNextLikedTriageRemoval(QStringList remainingIds, int removedCount, int failedCount);
@@ -418,13 +415,7 @@ private:
     QSet<QString> m_savedAlbumIds;
     int m_savedAlbumsRevision = 0;
 
-    QList<ShelfItem> m_subscribedArtists;
-    QList<ShelfItem> m_corpusTrackArtists;
-    QSet<QString> m_followedArtistIds;
-    QVariantList m_libraryArtists;
-    QString m_artistsSubContinuation;
-    QString m_artistsTrackContinuation;
-    int m_artistsPendingFetches = 0;
+    bool m_wasMaximizedBeforeCouch = false;
 
     QString m_likedContinuation;
     QList<TrackItem> m_triageTrackItems;
