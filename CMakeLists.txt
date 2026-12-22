@@ -214,6 +214,7 @@ qt_add_qml_module(kytmusic
         src/qml/components/TrackDelegate.qml
         src/qml/dialogs/AuthDialog.qml
         src/qml/dialogs/EqualizerDialog.qml
+        src/qml/dialogs/LikedTriageDialog.qml
         src/qml/dialogs/PlaylistPickerDialog.qml
         src/qml/dialogs/ShortcutsDialog.qml
         src/qml/dialogs/SwitchVersionDialog.qml

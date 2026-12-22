@@ -55,10 +55,10 @@
 
 namespace {
 
-class TextInputFocusDismissFilter final : public QObject
+class WindowInputEventFilter final : public QObject
 {
 public:
-    explicit TextInputFocusDismissFilter(QQuickWindow *window)
+    explicit WindowInputEventFilter(QQuickWindow *window)
         : QObject(window)
         , m_window(window)
     {
@@ -67,10 +67,25 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (watched == m_window && event->type() == QEvent::MouseButtonRelease) {
+            const auto *mouseEvent = static_cast<QMouseEvent *>(event);
+            if (mouseEvent->button() == Qt::BackButton || mouseEvent->button() == Qt::ForwardButton) {
+                return true;
+            }
+        }
         if (watched == m_window && event->type() == QEvent::MouseButtonPress) {
+            const auto *mouseEvent = static_cast<QMouseEvent *>(event);
+            if (mouseEvent->button() == Qt::BackButton) {
+                QMetaObject::invokeMethod(m_window, "handleMouseBack");
+                return true;
+            }
+            if (mouseEvent->button() == Qt::ForwardButton) {
+                QMetaObject::invokeMethod(m_window, "handleMouseForward");
+                return true;
+            }
             QQuickItem *focused = m_window ? m_window->activeFocusItem() : nullptr;
             if (focused && (focused->inherits("QQuickTextInput") || focused->inherits("QQuickTextEdit"))) {
-                const QPointF scenePos = static_cast<QMouseEvent *>(event)->scenePosition();
+                const QPointF scenePos = mouseEvent->scenePosition();
                 QQuickItem *boundsItem = focused;
                 if (QQuickItem *parent = focused->parentItem()) {
                     if (parent->inherits("QQuickTextField") || parent->inherits("QQuickTextArea")) {
@@ -314,7 +329,7 @@ int main(int argc, char *argv[])
 
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
     if (mainWindow) {
-        mainWindow->installEventFilter(new TextInputFocusDismissFilter(mainWindow));
+        mainWindow->installEventFilter(new WindowInputEventFilter(mainWindow));
     }
 
     desktop->setWindowActiveProvider([mainWindow]() {

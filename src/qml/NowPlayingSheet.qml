@@ -491,15 +491,22 @@ Item {
             // Left: Large Album Art + Title/Artist
             Item {
                 id: leftPane
+                clip: true
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: root.sidePanelOpen
+                                     ? Math.min(Theme.px(180), Math.max(120, root.width * 0.28))
+                                     : 0
+                Layout.preferredWidth: root.sidePanelOpen
+                                       ? root.width * (root.couchMode ? 0.42 : 0.44)
+                                       : root.width
 
                 readonly property int maxArtSize: root.couchMode
                                                   ? Theme.px(480)
                                                   : (root.sidePanelOpen ? Theme.px(400) : Theme.px(440))
                 readonly property int artSize: Math.max(
-                    Theme.px(160),
-                    Math.min(leftPane.width - Theme.px(48),
+                    Theme.px(120),
+                    Math.min(leftPane.width - Theme.px(32),
                              leftPane.height - (root.couchMode ? Theme.px(230) : Theme.px(184)),
                              maxArtSize)
                 )
@@ -507,8 +514,9 @@ Item {
                 ColumnLayout {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: root.couchMode ? -Theme.px(32) : 0
-                    width: Math.min(leftPane.width - Theme.px(24),
-                                    root.couchMode ? Theme.px(520) : (root.sidePanelOpen ? Theme.px(440) : Theme.px(520)))
+                    width: Math.max(100,
+                                    Math.min(leftPane.width - Theme.px(24),
+                                             root.couchMode ? Theme.px(520) : (root.sidePanelOpen ? Theme.px(440) : Theme.px(520))))
                     spacing: Theme.px(6)
 
                     Item {
@@ -692,11 +700,17 @@ Item {
 
             // Right: Surface Container with Queue / Lyrics / Related Tabs
             Rectangle {
+                id: rightPane
                 visible: root.sidePanelOpen
+                clip: true
+                Layout.fillWidth: true
                 Layout.preferredWidth: root.couchMode
-                                       ? Math.min(Theme.px(780), Math.max(Theme.px(420), root.width * 0.54))
-                                       : Math.min(Theme.px(540), Math.max(Theme.px(320), root.width * 0.45))
-                Layout.minimumWidth: Theme.px(300)
+                                       ? Math.min(Theme.px(780), root.width * 0.54)
+                                       : Math.min(Theme.px(560), root.width * 0.52)
+                Layout.minimumWidth: Math.min(Theme.px(260), Math.max(200, root.width * 0.46))
+                Layout.maximumWidth: root.couchMode
+                                     ? Math.max(Theme.px(360), root.width * 0.62)
+                                     : Math.max(Theme.px(280), root.width * 0.62)
                 Layout.fillHeight: true
                 radius: 16
                 color: root.couchMode ? "transparent" : Theme.glassPanel
@@ -705,24 +719,30 @@ Item {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: Theme.px(16)
-                    spacing: Theme.px(14)
+                    anchors.margins: rightPane.width < Theme.px(380) ? Theme.px(10) : Theme.px(16)
+                    spacing: Theme.px(12)
 
                     // Segmented Pill Tabs + Panel Close Button (hidden in distraction-free Couch Mode)
                     RowLayout {
                         visible: !root.couchMode
                         Layout.fillWidth: true
-                        spacing: Theme.px(8)
+                        Layout.minimumWidth: 0
+                        spacing: Theme.px(6)
 
                         Rectangle {
-                            implicitWidth: segTabsRow.implicitWidth + 6
+                            Layout.fillWidth: false
+                            Layout.minimumWidth: 0
+                            Layout.maximumWidth: Math.max(120, rightPane.width - Theme.px(64))
+                            implicitWidth: Math.min(segTabsRow.implicitWidth + 6, Layout.maximumWidth)
                             implicitHeight: Theme.px(34)
                             radius: Theme.radiusPill
                             color: Theme.glassSurface
+                            clip: true
 
                             RowLayout {
                                 id: segTabsRow
                                 anchors.centerIn: parent
+                                width: Math.min(implicitWidth, parent.width - 4)
                                 spacing: 2
 
                                 Repeater {
@@ -739,8 +759,9 @@ Item {
                                         required property string modelData
                                         readonly property bool active: root.activeTab === index
 
-                                        implicitWidth: npTabLbl.implicitWidth + Theme.px(18)
+                                        implicitWidth: npTabLbl.implicitWidth + (rightPane.width < Theme.px(420) ? Theme.px(10) : Theme.px(18))
                                         implicitHeight: Theme.px(28)
+                                        Layout.minimumWidth: 0
 
                                         Rectangle {
                                             anchors.fill: parent
@@ -810,6 +831,7 @@ Item {
                     StackLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        clip: true
                         currentIndex: root.activeTab
 
                         // Tab 0: Queue
@@ -1151,11 +1173,12 @@ Item {
                         ColumnLayout {
                             spacing: Theme.px(10)
 
-                            // Stylish Lyrics Meta + Quick Style Switcher
-                            RowLayout {
+                            // Stylish Lyrics Meta + Quick Style Switcher (wraps cleanly on narrow windows)
+                            Flow {
                                 visible: !root.couchMode || root.lyricsSearchOpen || root.lyricsPickerOpen
                                 Layout.fillWidth: true
-                                spacing: Theme.px(8)
+                                Layout.minimumWidth: 0
+                                spacing: Theme.px(6)
 
                                 Rectangle {
                                     visible: playbackController.lyricsSource.length > 0
@@ -1186,8 +1209,6 @@ Item {
                                         }
                                     }
                                 }
-
-                                Item { Layout.fillWidth: true }
 
                                 Item {
                                     implicitWidth: styleSwitchRow.implicitWidth + Theme.px(18)
@@ -1645,6 +1666,9 @@ Item {
 
                                 ListView {
                                     id: lyricsList
+                                    readonly property real lyricScale: root.couchMode
+                                                                       ? Math.max(0.76, Math.min(1.12, width / Theme.px(640)))
+                                                                       : Math.max(0.72, Math.min(1.0, width / Theme.px(440)))
                                     anchors.fill: parent
                                     clip: true
                                     cacheBuffer: 480
@@ -1718,6 +1742,7 @@ Item {
                                                                        && index < playbackController.activeLyricIndex
 
                                         width: ListView.view ? ListView.view.width : 300
+                                        clip: true
                                         implicitHeight: {
                                             if (root.lyricsStyle === "karaoke") {
                                                 return lyricRow.hasText
@@ -1780,9 +1805,9 @@ Item {
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.verticalCenter: parent.verticalCenter
-                                            anchors.leftMargin: Theme.px(12)
-                                            anchors.rightMargin: Theme.px(12)
-                                            spacing: Theme.px(10)
+                                            anchors.leftMargin: Math.max(6, Math.round(Theme.px(12) * lyricsList.lyricScale))
+                                            anchors.rightMargin: Math.max(6, Math.round(Theme.px(12) * lyricsList.lyricScale))
+                                            spacing: Math.max(6, Math.round(Theme.px(10) * lyricsList.lyricScale))
 
                                             // Monospace timestamp column for Liner Notes
                                             Controls.Label {
@@ -1811,31 +1836,31 @@ Item {
                                             Controls.Label {
                                                 id: lyricLabel
                                                 Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
                                                 Layout.alignment: Qt.AlignVCenter
                                                 horizontalAlignment: root.lyricsStyle === "karaoke" ? Text.AlignHCenter : Text.AlignLeft
                                                 text: lyricRow.hasText ? lyricRow.lyricText : (root.lyricsStyle === "karaoke" ? "• • •" : "♪")
                                                 wrapMode: Text.WordWrap
+                                                elide: Text.ElideNone
                                                 font.weight: lyricRow.isActive
                                                              ? Font.Bold
                                                              : (root.lyricsStyle === "karaoke" ? Font.Medium : Font.Normal)
                                                 font.pixelSize: {
+                                                    const s = lyricsList.lyricScale
                                                     if (root.couchMode) {
                                                         if (root.lyricsStyle === "editorial") {
-                                                            return lyricRow.isActive ? Theme.px(28) : Theme.px(20)
+                                                            return Math.max(15, Math.round((lyricRow.isActive ? Theme.px(28) : Theme.px(20)) * s))
                                                         }
-                                                        return lyricRow.isActive ? Theme.px(34) : Theme.px(22)
+                                                        return Math.max(16, Math.round((lyricRow.isActive ? Theme.px(34) : Theme.px(22)) * s))
                                                     }
                                                     if (root.lyricsStyle === "spotlight") {
-                                                        return lyricRow.isActive ? Theme.px(25) : Theme.px(15)
+                                                        return Math.max(13, Math.round((lyricRow.isActive ? Theme.px(25) : Theme.px(15)) * s))
                                                     }
                                                     if (root.lyricsStyle === "karaoke") {
-                                                        return lyricRow.isActive ? Theme.px(23) : Theme.px(15)
+                                                        return Math.max(13, Math.round((lyricRow.isActive ? Theme.px(23) : Theme.px(15)) * s))
                                                     }
-                                                    return lyricRow.isActive ? Theme.px(18) : Theme.px(15)
+                                                    return Math.max(13, Math.round((lyricRow.isActive ? Theme.px(18) : Theme.px(15)) * s))
                                                 }
-                                                scale: (root.couchMode && lyricRow.isActive) ? 1.02 : 1.0
-                                                transformOrigin: root.lyricsStyle === "karaoke" ? Item.Center : Item.Left
-                                                Behavior on scale { NumberAnimation { duration: 200; easing.type: Theme.easeStandard } }
                                                 color: lyricRow.isActive
                                                        ? Theme.textPrimary
                                                        : (root.lyricsStyle === "editorial" ? Theme.textSecondary : Theme.textPrimary)

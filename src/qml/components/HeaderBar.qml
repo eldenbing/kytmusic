@@ -11,6 +11,7 @@ Rectangle {
 
     property string pageTitle: ""
     property bool canGoBack: false
+    property bool canGoForward: false
     property bool anonymousMode: false
     property bool showRefresh: false
     property bool showNewPlaylist: false
@@ -20,6 +21,7 @@ Rectangle {
     property var windowRef: null
 
     signal backRequested()
+    signal forwardRequested()
     signal anonymousBadgeClicked()
     signal refreshRequested()
     signal newPlaylistRequested()
@@ -64,6 +66,38 @@ Rectangle {
                         source: "go-previous"
                         color: Theme.textPrimary
                         opacity: backBtn.enabled ? 1.0 : 0.40
+                    }
+                }
+            }
+
+            // Pill Forward button
+            Controls.ToolButton {
+                id: forwardBtn
+                implicitWidth: Theme.px(32)
+                implicitHeight: Theme.px(32)
+                padding: 0
+                enabled: root.canGoForward
+                focusPolicy: Qt.NoFocus
+                Accessible.name: i18n("Forward")
+                Controls.ToolTip.visible: hovered && enabled
+                Controls.ToolTip.text: i18n("Forward (Alt+Right)")
+                onClicked: root.forwardRequested()
+
+                background: Rectangle {
+                    radius: width / 2
+                    color: forwardBtn.hovered && forwardBtn.enabled ? Theme.glassElevated : Theme.glassSurface
+                    opacity: forwardBtn.enabled ? 1.0 : 0.36
+                    Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                }
+
+                contentItem: Item {
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        width: Theme.px(15)
+                        height: Theme.px(15)
+                        source: "go-next"
+                        color: Theme.textPrimary
+                        opacity: forwardBtn.enabled ? 1.0 : 0.40
                     }
                 }
             }

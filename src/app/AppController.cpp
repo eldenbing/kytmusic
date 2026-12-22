@@ -586,6 +586,72 @@ void AppController::loadLibraryTab(int tabIndex)
         }
     }
 
+    if (tabIndex == 3) {
+        m_subscribedArtists.clear();
+        m_corpusTrackArtists.clear();
+        m_artistsSubContinuation.clear();
+        m_artistsTrackContinuation.clear();
+        m_libraryArtists.clear();
+        emit libraryArtistsChanged();
+        if (!m_auth || !m_auth->isSignedIn()) {
+            emit libraryStateChanged();
+            return;
+        }
+        m_libraryBrowseId = QStringLiteral("FEmusic_library_corpus_artists");
+        const quint64 libReqId = ++m_libraryReqId;
+        m_artistsPendingFetches = 2;
+        m_libraryLoading = true;
+        emit libraryStateChanged();
+
+        auto handleArtistsResp = [this, libReqId](bool isSubscribedSource, const BrowseDetailData &data, const QString &err) {
+            if (m_activeLibraryTab != 3 || libReqId != m_libraryReqId) {
+                return;
+            }
+            if (err.isEmpty()) {
+                QList<ShelfItem> &dest = isSubscribedSource ? m_subscribedArtists : m_corpusTrackArtists;
+                for (const HomeShelf &shelf : data.shelves) {
+                    for (const ShelfItem &it : shelf.items) {
+                        if (!it.browseId.isEmpty()) {
+                            dest.append(it);
+                            if (isSubscribedSource) {
+                                m_followedArtistIds.insert(it.browseId);
+                            }
+                        }
+                    }
+                }
+                if (isSubscribedSource) {
+                    m_artistsSubContinuation = data.continuation;
+                } else {
+                    m_artistsTrackContinuation = data.continuation;
+                }
+            } else if (m_libraryError.isEmpty() && isSubscribedSource) {
+                m_libraryError = err;
+            }
+            m_artistsPendingFetches = qMax(0, m_artistsPendingFetches - 1);
+            m_libraryContinuation = !m_artistsSubContinuation.isEmpty()
+                                        ? m_artistsSubContinuation
+                                        : m_artistsTrackContinuation;
+            rebuildLibraryArtists();
+            if (m_artistsPendingFetches == 0) {
+                m_libraryLoading = false;
+                if (!m_libraryArtists.isEmpty()) {
+                    m_libraryError.clear();
+                }
+                emit libraryStateChanged();
+            }
+        };
+
+        m_ytm->fetchBrowse(QStringLiteral("FEmusic_library_corpus_artists"), QString(), QString(),
+                           [handleArtistsResp](const BrowseDetailData &data, const QString &err) {
+                               handleArtistsResp(true, data, err);
+                           });
+        m_ytm->fetchBrowse(QStringLiteral("FEmusic_library_corpus_track_artists"), QString(), QString(),
+                           [handleArtistsResp](const BrowseDetailData &data, const QString &err) {
+                               handleArtistsResp(false, data, err);
+                           });
+        return;
+    }
+
     if (tabIndex == 4 && (!m_auth || !m_auth->isSignedIn())) {
         // Local offline history fallback when signed out
         if (m_db) {
@@ -657,7 +723,9 @@ void AppController::loadLibraryTab(int tabIndex)
         if (tabIndex == 0) {
             m_cachedLikedTracks = tracks;
             m_likedSongsCached = true;
+            m_likedContinuation = data.continuation;
             registerKnownSavedTracks(tracks);
+            emit triageStateChanged();
         } else if (tabIndex == 2) {
             ingestRemoteAlbumsFromShelves(shelves, true);
         } else if (tabIndex == 4) {
@@ -684,6 +752,78 @@ void AppController::loadMoreLibrary()
     m_libraryLoading = true;
     emit libraryStateChanged();
 
+    if (tabIndex == 3) {
+        int pending = 0;
+        const QString subCont = m_artistsSubContinuation;
+        const QString trackCont = m_artistsTrackContinuation;
+        if (!subCont.isEmpty()) {
+            ++pending;
+        }
+        if (!trackCont.isEmpty()) {
+            ++pending;
+        }
+        if (pending == 0) {
+            m_libraryLoading = false;
+            m_libraryContinuation.clear();
+            emit libraryStateChanged();
+            return;
+        }
+        m_artistsPendingFetches = pending;
+
+        auto handleMore = [this, libReqId](bool isSubscribedSource, const BrowseDetailData &data, const QString &err) {
+            if (m_activeLibraryTab != 3 || libReqId != m_libraryReqId) {
+                return;
+            }
+            if (err.isEmpty()) {
+                QList<ShelfItem> &dest = isSubscribedSource ? m_subscribedArtists : m_corpusTrackArtists;
+                for (const HomeShelf &shelf : data.shelves) {
+                    for (const ShelfItem &it : shelf.items) {
+                        if (!it.browseId.isEmpty()) {
+                            dest.append(it);
+                            if (isSubscribedSource) {
+                                m_followedArtistIds.insert(it.browseId);
+                            }
+                        }
+                    }
+                }
+                if (isSubscribedSource) {
+                    m_artistsSubContinuation = data.continuation;
+                } else {
+                    m_artistsTrackContinuation = data.continuation;
+                }
+            } else {
+                if (isSubscribedSource) {
+                    m_artistsSubContinuation.clear();
+                } else {
+                    m_artistsTrackContinuation.clear();
+                }
+            }
+            m_artistsPendingFetches = qMax(0, m_artistsPendingFetches - 1);
+            m_libraryContinuation = !m_artistsSubContinuation.isEmpty()
+                                        ? m_artistsSubContinuation
+                                        : m_artistsTrackContinuation;
+            rebuildLibraryArtists();
+            if (m_artistsPendingFetches == 0) {
+                m_libraryLoading = false;
+                emit libraryStateChanged();
+            }
+        };
+
+        if (!subCont.isEmpty()) {
+            m_ytm->fetchBrowse(QStringLiteral("FEmusic_library_corpus_artists"), QString(), subCont,
+                               [handleMore](const BrowseDetailData &data, const QString &err) {
+                                   handleMore(true, data, err);
+                               });
+        }
+        if (!trackCont.isEmpty()) {
+            m_ytm->fetchBrowse(QStringLiteral("FEmusic_library_corpus_track_artists"), QString(), trackCont,
+                               [handleMore](const BrowseDetailData &data, const QString &err) {
+                                   handleMore(false, data, err);
+                               });
+        }
+        return;
+    }
+
     m_ytm->fetchBrowse(m_libraryBrowseId, QString(), m_libraryContinuation,
                        [this, tabIndex, libReqId](const BrowseDetailData &data, const QString &err) {
                            if (m_activeLibraryTab != tabIndex || libReqId != m_libraryReqId) {
@@ -699,7 +839,9 @@ void AppController::loadMoreLibrary()
                                applyCachedMetadata(shelves);
                                if (tabIndex == 0) {
                                    m_cachedLikedTracks.append(tracks);
+                                   m_likedContinuation = data.continuation;
                                    registerKnownSavedTracks(tracks);
+                                   emit triageStateChanged();
                                } else if (tabIndex == 2) {
                                    ingestRemoteAlbumsFromShelves(shelves, false);
                                } else if (tabIndex == 4) {
@@ -941,6 +1083,15 @@ void AppController::toggleDetailSubscribe()
                                    if (ok) {
                                        m_currentDetail.isSubscribed = nextSub;
                                        m_detailHeader.insert(QStringLiteral("isSubscribed"), nextSub);
+                                       const QString chanId = m_currentDetail.subscribeChannelId;
+                                       if (!chanId.isEmpty()) {
+                                           if (nextSub) {
+                                               m_followedArtistIds.insert(chanId);
+                                           } else {
+                                               m_followedArtistIds.remove(chanId);
+                                           }
+                                           rebuildLibraryArtists();
+                                       }
                                        emit detailStateChanged();
                                        emit statusToastRequested(nextSub ? QStringLiteral("Subscribed to artist")
                                                                          : QStringLiteral("Unsubscribed"));
@@ -2915,6 +3066,344 @@ void AppController::clearListeningStats()
     }
     loadListeningStats();
     emit statusToastRequested(QStringLiteral("Listening stats cleared"));
+}
+
+QVariantList AppController::libraryArtists() const
+{
+    if (m_auth && m_auth->isAnonymousMode()) {
+        return {};
+    }
+    return m_libraryArtists;
+}
+
+bool AppController::isArtistFollowed(const QString &channelId) const
+{
+    const QString clean = channelId.trimmed();
+    return !clean.isEmpty() && m_followedArtistIds.contains(clean);
+}
+
+void AppController::rebuildLibraryArtists()
+{
+    QVariantList out;
+    QSet<QString> seen;
+
+    auto appendFrom = [this, &out, &seen](const QList<ShelfItem> &src, bool fromSubscribed) {
+        for (const ShelfItem &it : src) {
+            QString bId = it.browseId.trimmed();
+            if (bId.startsWith(QStringLiteral("MPLAUC"))) {
+                bId = bId.mid(4);
+            }
+            if (bId.isEmpty() || seen.contains(bId)) {
+                continue;
+            }
+            seen.insert(bId);
+            QVariantMap m = it.toVariantMap();
+            m.insert(QStringLiteral("browseId"), bId);
+            m.insert(QStringLiteral("kind"), QStringLiteral("artist"));
+            m.insert(QStringLiteral("imageSource"), artworkUrlFor(it.thumbnailUrl));
+            m.insert(QStringLiteral("isSubscribed"), fromSubscribed || m_followedArtistIds.contains(bId));
+            out.append(std::move(m));
+        }
+    };
+
+    appendFrom(m_subscribedArtists, true);
+    appendFrom(m_corpusTrackArtists, false);
+
+    m_libraryArtists = std::move(out);
+    emit libraryArtistsChanged();
+}
+
+void AppController::toggleFollowArtist(const QString &channelId, const QString &artistName, bool currentlyFollowing)
+{
+    if (m_auth && m_auth->isAnonymousMode()) {
+        emit statusToastRequested(QStringLiteral("Exit Anonymous mode to follow artists"));
+        return;
+    }
+    if (!m_auth || !m_auth->isSignedIn() || !m_ytm) {
+        emit statusToastRequested(QStringLiteral("Sign in to follow or unfollow artists"));
+        return;
+    }
+    QString cleanId = channelId.trimmed();
+    if (cleanId.startsWith(QStringLiteral("MPLAUC"))) {
+        cleanId = cleanId.mid(4);
+    }
+    if (cleanId.isEmpty()) {
+        return;
+    }
+    const bool followNow = !currentlyFollowing;
+    const QPointer<AppController> self(this);
+    m_ytm->setArtistSubscribed(cleanId, followNow,
+                               [self, cleanId, artistName, followNow](bool ok, const QString &, const QString &err) {
+                                   if (!self) {
+                                       return;
+                                   }
+                                   if (!ok) {
+                                       if (!err.isEmpty()) {
+                                           emit self->statusToastRequested(err);
+                                       }
+                                       return;
+                                   }
+                                   if (followNow) {
+                                       self->m_followedArtistIds.insert(cleanId);
+                                       bool alreadyInSub = false;
+                                       for (const ShelfItem &it : std::as_const(self->m_subscribedArtists)) {
+                                           if (it.browseId == cleanId) {
+                                               alreadyInSub = true;
+                                               break;
+                                           }
+                                       }
+                                       if (!alreadyInSub) {
+                                           ShelfItem found;
+                                           found.kind = ShelfItem::Kind::Artist;
+                                           found.browseId = cleanId;
+                                           found.title = artistName;
+                                           for (const ShelfItem &it : std::as_const(self->m_corpusTrackArtists)) {
+                                               if (it.browseId == cleanId) {
+                                                   found = it;
+                                                   break;
+                                               }
+                                           }
+                                           self->m_subscribedArtists.prepend(found);
+                                       }
+                                       emit self->statusToastRequested(artistName.isEmpty()
+                                                                           ? QStringLiteral("Followed artist")
+                                                                           : QStringLiteral("Followed %1").arg(artistName));
+                                   } else {
+                                       self->m_followedArtistIds.remove(cleanId);
+                                       for (int i = self->m_subscribedArtists.size() - 1; i >= 0; --i) {
+                                           if (self->m_subscribedArtists.at(i).browseId == cleanId) {
+                                               self->m_subscribedArtists.removeAt(i);
+                                           }
+                                       }
+                                       emit self->statusToastRequested(artistName.isEmpty()
+                                                                           ? QStringLiteral("Unfollowed artist")
+                                                                           : QStringLiteral("Unfollowed %1").arg(artistName));
+                                   }
+                                   self->rebuildLibraryArtists();
+                               });
+}
+
+void AppController::rebuildTriageTracksVariant()
+{
+    QVariantList out;
+    out.reserve(m_triageTrackItems.size());
+    for (const TrackItem &t : std::as_const(m_triageTrackItems)) {
+        QVariantMap m = t.toVariantMap();
+        m.insert(QStringLiteral("imageSource"), artworkUrlFor(t.thumbnailUrl));
+        m.insert(QStringLiteral("highResImageSource"), highResArtworkUrlFor(t.thumbnailUrl));
+        out.append(std::move(m));
+    }
+    m_triageTracks = std::move(out);
+    emit triageStateChanged();
+}
+
+void AppController::prepareLikedTriage()
+{
+    QList<TrackItem> src;
+    if (m_activeLibraryTab == 0 && !m_libraryTracksModel->sourceTracks().isEmpty()) {
+        src = m_libraryTracksModel->sourceTracks();
+    } else if (!m_cachedLikedTracks.isEmpty()) {
+        src = m_cachedLikedTracks;
+    }
+
+    QList<TrackItem> dedup;
+    QSet<QString> seen;
+    for (const TrackItem &t : std::as_const(src)) {
+        if (t.videoId.isEmpty() || seen.contains(t.videoId)) {
+            continue;
+        }
+        seen.insert(t.videoId);
+        dedup.append(t);
+    }
+    m_triageTrackItems = std::move(dedup);
+    if (m_activeLibraryTab == 0 && !m_libraryContinuation.isEmpty()) {
+        m_likedContinuation = m_libraryContinuation;
+    }
+    rebuildTriageTracksVariant();
+}
+
+void AppController::loadAllLikedForTriage()
+{
+    if (m_triageLoadingAll || !m_ytm || m_likedContinuation.isEmpty()) {
+        return;
+    }
+    if (!m_auth || !m_auth->isSignedIn() || m_auth->isAnonymousMode()) {
+        return;
+    }
+    const quint64 gen = ++m_triageLoadGen;
+    m_triageLoadingAll = true;
+    emit triageStateChanged();
+    fetchNextLikedTriagePage(gen, 40);
+}
+
+void AppController::fetchNextLikedTriagePage(quint64 gen, int remainingPages)
+{
+    if (gen != m_triageLoadGen || remainingPages <= 0 || m_likedContinuation.isEmpty() || !m_ytm) {
+        if (gen == m_triageLoadGen) {
+            m_triageLoadingAll = false;
+            emit triageStateChanged();
+        }
+        return;
+    }
+    const QString cont = m_likedContinuation;
+    const QPointer<AppController> self(this);
+    m_ytm->fetchBrowse(QStringLiteral("VLLM"), QString(), cont,
+                       [self, gen, remainingPages](const BrowseDetailData &data, const QString &err) {
+                           if (!self || gen != self->m_triageLoadGen) {
+                               return;
+                           }
+                           if (!err.isEmpty()) {
+                               self->m_triageLoadingAll = false;
+                               emit self->triageStateChanged();
+                               emit self->statusToastRequested(err);
+                               return;
+                           }
+                           QSet<QString> seen;
+                           for (const TrackItem &existing : std::as_const(self->m_triageTrackItems)) {
+                               seen.insert(existing.videoId);
+                           }
+                           QList<TrackItem> added;
+                           for (const TrackItem &t : data.tracks) {
+                               if (t.videoId.isEmpty() || seen.contains(t.videoId)) {
+                                   continue;
+                               }
+                               seen.insert(t.videoId);
+                               added.append(t);
+                           }
+                           if (!added.isEmpty()) {
+                               self->applyCachedArtworkOverrides(added);
+                               self->applyCachedMetadata(added);
+                               self->m_triageTrackItems.append(added);
+                               self->m_cachedLikedTracks.append(added);
+                               self->registerKnownSavedTracks(added);
+                               if (self->m_activeLibraryTab == 0) {
+                                   self->m_libraryTracksModel->appendTracks(added);
+                               }
+                           }
+                           self->m_likedContinuation = data.continuation;
+                           if (self->m_activeLibraryTab == 0) {
+                               self->m_libraryContinuation = data.continuation;
+                               emit self->libraryStateChanged();
+                           }
+                           self->rebuildTriageTracksVariant();
+
+                           if (!data.continuation.isEmpty() && remainingPages > 1) {
+                               self->fetchNextLikedTriagePage(gen, remainingPages - 1);
+                           } else {
+                               self->m_triageLoadingAll = false;
+                               emit self->triageStateChanged();
+                           }
+                       });
+}
+
+void AppController::cancelTriageLoad()
+{
+    ++m_triageLoadGen;
+    if (m_triageLoadingAll) {
+        m_triageLoadingAll = false;
+        emit triageStateChanged();
+    }
+}
+
+void AppController::previewTriageTrack(const QVariantMap &trackMap)
+{
+    const TrackItem t = trackFromMap(trackMap);
+    if (t.isValid() && m_playback) {
+        m_playback->playTrack(t);
+    }
+}
+
+void AppController::applyLikedTriageRemovals(const QStringList &videoIds)
+{
+    if (m_triageApplying || !m_ytm) {
+        return;
+    }
+    if (!m_auth || !m_auth->isSignedIn() || m_auth->isAnonymousMode()) {
+        emit statusToastRequested(QStringLiteral("Sign in to update Liked Songs"));
+        return;
+    }
+    QStringList uniqueIds;
+    QSet<QString> seen;
+    for (const QString &raw : videoIds) {
+        const QString id = raw.trimmed();
+        if (!id.isEmpty() && !seen.contains(id)) {
+            seen.insert(id);
+            uniqueIds.append(id);
+        }
+    }
+    if (uniqueIds.isEmpty()) {
+        emit triageApplyCompleted(0, 0);
+        return;
+    }
+    m_triageApplying = true;
+    m_triageApplyDone = 0;
+    m_triageApplyTotal = uniqueIds.size();
+    emit triageStateChanged();
+    applyNextLikedTriageRemoval(uniqueIds, 0, 0);
+}
+
+void AppController::applyNextLikedTriageRemoval(QStringList remainingIds, int removedCount, int failedCount)
+{
+    if (remainingIds.isEmpty() || !m_ytm) {
+        m_triageApplying = false;
+        rebuildTriageTracksVariant();
+        emit triageApplyCompleted(removedCount, failedCount);
+        if (failedCount > 0) {
+            emit statusToastRequested(QStringLiteral("Removed %1 track(s) (%2 failed)").arg(removedCount).arg(failedCount));
+        } else {
+            emit statusToastRequested(QStringLiteral("Removed %1 track(s) from Liked Songs").arg(removedCount));
+        }
+        return;
+    }
+
+    const QString vid = remainingIds.takeFirst();
+    const QPointer<AppController> self(this);
+    m_ytm->rateTrack(vid, QStringLiteral("INDIFFERENT"),
+                     [self, vid, remainingIds, removedCount, failedCount](bool ok, const QString &, const QString &) {
+                         if (!self) {
+                             return;
+                         }
+                         int nextRemoved = removedCount;
+                         int nextFailed = failedCount;
+                         if (ok) {
+                             ++nextRemoved;
+                             self->m_knownSavedVideoIds.remove(vid);
+                             for (int i = self->m_cachedLikedTracks.size() - 1; i >= 0; --i) {
+                                 if (self->m_cachedLikedTracks.at(i).videoId == vid) {
+                                     self->m_cachedLikedTracks.removeAt(i);
+                                 }
+                             }
+                             for (int i = self->m_triageTrackItems.size() - 1; i >= 0; --i) {
+                                 if (self->m_triageTrackItems.at(i).videoId == vid) {
+                                     self->m_triageTrackItems.removeAt(i);
+                                 }
+                             }
+                             if (self->m_activeLibraryTab == 0) {
+                                 self->m_libraryTracksModel->removeBySetOrVideoId(QString(), vid);
+                             }
+                             self->m_searchTracksModel->updateLikeStatus(vid, QStringLiteral("INDIFFERENT"));
+                             self->m_searchVideosModel->updateLikeStatus(vid, QStringLiteral("INDIFFERENT"));
+                             self->m_detailTracksModel->updateLikeStatus(vid, QStringLiteral("INDIFFERENT"));
+                             self->m_discoverHistoryModel->updateLikeStatus(vid, QStringLiteral("INDIFFERENT"));
+                             if (self->m_queue) {
+                                 self->m_queue->updateTrackRating(vid, QStringLiteral("INDIFFERENT"));
+                             }
+                         } else {
+                             ++nextFailed;
+                         }
+                         ++self->m_triageApplyDone;
+                         emit self->triageStateChanged();
+
+                         if (remainingIds.isEmpty()) {
+                             self->applyNextLikedTriageRemoval(remainingIds, nextRemoved, nextFailed);
+                         } else {
+                             QTimer::singleShot(60, self, [self, remainingIds, nextRemoved, nextFailed]() {
+                                 if (self) {
+                                     self->applyNextLikedTriageRemoval(remainingIds, nextRemoved, nextFailed);
+                                 }
+                             });
+                         }
+                     });
 }
 
 } // namespace KytMusic

@@ -73,6 +73,16 @@ class AppController : public QObject
     Q_PROPERTY(QVariantList pinnedPlaylists READ pinnedPlaylists NOTIFY pinnedPlaylistsChanged)
     Q_PROPERTY(QVariantList libraryAlbums READ libraryAlbums NOTIFY libraryAlbumsChanged)
     Q_PROPERTY(int savedAlbumsRevision READ savedAlbumsRevision NOTIFY libraryAlbumsChanged)
+    Q_PROPERTY(QVariantList libraryArtists READ libraryArtists NOTIFY libraryArtistsChanged)
+
+    // Liked Songs Triage state
+    Q_PROPERTY(QVariantList triageTracks READ triageTracks NOTIFY triageStateChanged)
+    Q_PROPERTY(bool triageLoadingAll READ triageLoadingAll NOTIFY triageStateChanged)
+    Q_PROPERTY(int triageLoadedCount READ triageLoadedCount NOTIFY triageStateChanged)
+    Q_PROPERTY(bool triageHasMore READ triageHasMore NOTIFY triageStateChanged)
+    Q_PROPERTY(bool triageApplying READ triageApplying NOTIFY triageStateChanged)
+    Q_PROPERTY(int triageApplyDone READ triageApplyDone NOTIFY triageStateChanged)
+    Q_PROPERTY(int triageApplyTotal READ triageApplyTotal NOTIFY triageStateChanged)
 
     // Discover state
     Q_PROPERTY(bool discoverLoading READ discoverLoading NOTIFY discoverStateChanged)
@@ -156,6 +166,15 @@ public:
     QVariantList pinnedPlaylists() const;
     QVariantList libraryAlbums() const;
     int savedAlbumsRevision() const { return m_savedAlbumsRevision; }
+    QVariantList libraryArtists() const;
+
+    QVariantList triageTracks() const { return m_triageTracks; }
+    bool triageLoadingAll() const { return m_triageLoadingAll; }
+    int triageLoadedCount() const { return m_triageTrackItems.size(); }
+    bool triageHasMore() const { return !m_likedContinuation.isEmpty(); }
+    bool triageApplying() const { return m_triageApplying; }
+    int triageApplyDone() const { return m_triageApplyDone; }
+    int triageApplyTotal() const { return m_triageApplyTotal; }
 
     bool discoverLoading() const { return m_discoverLoading; }
     QString discoverActiveMode() const { return m_discoverActiveMode; }
@@ -235,6 +254,15 @@ public:
     Q_INVOKABLE void playAlbumFromCard(const QVariantMap &albumMap, bool shuffled = false, bool playNext = false);
     Q_INVOKABLE void startAlbumRadioFromCard(const QVariantMap &albumMap);
 
+    // Artists follow & Liked Songs Triage
+    Q_INVOKABLE bool isArtistFollowed(const QString &channelId) const;
+    Q_INVOKABLE void toggleFollowArtist(const QString &channelId, const QString &artistName, bool currentlyFollowing);
+    Q_INVOKABLE void prepareLikedTriage();
+    Q_INVOKABLE void loadAllLikedForTriage();
+    Q_INVOKABLE void cancelTriageLoad();
+    Q_INVOKABLE void previewTriageTrack(const QVariantMap &trackMap);
+    Q_INVOKABLE void applyLikedTriageRemovals(const QStringList &videoIds);
+
     // Playlist duplicate check & editing
     Q_INVOKABLE void preparePlaylistPickerForTrack(const QVariantMap &trackMap);
     Q_INVOKABLE void moveTrackInDetailPlaylist(int fromIndex, int toIndex);
@@ -270,6 +298,9 @@ signals:
     void userPlaylistsChanged();
     void pickerPlaylistsChanged();
     void libraryAlbumsChanged();
+    void libraryArtistsChanged();
+    void triageStateChanged();
+    void triageApplyCompleted(int removedCount, int failedCount);
     void pinnedPlaylistsChanged();
     void discoverStateChanged();
     void detailStateChanged();
@@ -307,6 +338,10 @@ private:
     void pumpVideoArtworkEnrichment();
     void refreshPinnedPlaylists();
     void rebuildLibraryAlbums();
+    void rebuildLibraryArtists();
+    void rebuildTriageTracksVariant();
+    void fetchNextLikedTriagePage(quint64 gen, int remainingPages);
+    void applyNextLikedTriageRemoval(QStringList remainingIds, int removedCount, int failedCount);
     void ingestRemoteAlbumsFromShelves(const QList<HomeShelf> &shelves, bool clearExisting);
     void rebuildPickerPlaylistsForCurrentTrack();
     void registerKnownSavedTracks(const QList<TrackItem> &tracks);
@@ -382,6 +417,23 @@ private:
     QVariantList m_libraryAlbums;
     QSet<QString> m_savedAlbumIds;
     int m_savedAlbumsRevision = 0;
+
+    QList<ShelfItem> m_subscribedArtists;
+    QList<ShelfItem> m_corpusTrackArtists;
+    QSet<QString> m_followedArtistIds;
+    QVariantList m_libraryArtists;
+    QString m_artistsSubContinuation;
+    QString m_artistsTrackContinuation;
+    int m_artistsPendingFetches = 0;
+
+    QString m_likedContinuation;
+    QList<TrackItem> m_triageTrackItems;
+    QVariantList m_triageTracks;
+    bool m_triageLoadingAll = false;
+    quint64 m_triageLoadGen = 0;
+    bool m_triageApplying = false;
+    int m_triageApplyDone = 0;
+    int m_triageApplyTotal = 0;
 
     bool m_discoverLoading = false;
     QString m_discoverActiveMode;

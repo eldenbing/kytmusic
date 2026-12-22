@@ -1841,6 +1841,88 @@ private slots:
         knownDur.durationSeconds = 253;
         QCOMPARE(knownDur.toVariantMap().value(QStringLiteral("durationText")).toString(), QStringLiteral("4:13"));
     }
+
+    void testLibraryArtistsCanonicalIdsAndContinuations()
+    {
+        const QByteArray artistsContRaw = R"json({
+          "continuationContents": {
+            "musicShelfContinuation": {
+              "continuations": [{
+                "nextContinuationData": { "continuation": "ART_CONT_2" }
+              }],
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPLAUC1234567890abcdef",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_LIBRARY_ARTIST" }
+                        }
+                      }
+                    },
+                    "flexColumns": [
+                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Library Artist One" }] } } },
+                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "12 songs" }] } } }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        })json";
+
+        const BrowseDetailData cont1 = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(artistsContRaw).object(),
+            QStringLiteral("FEmusic_library_corpus_track_artists"));
+        QCOMPARE(cont1.continuation, QStringLiteral("ART_CONT_2"));
+        QCOMPARE(cont1.shelves.size(), 1);
+        QCOMPARE(cont1.shelves.first().items.size(), 1);
+        QCOMPARE(cont1.shelves.first().items.first().kind, ShelfItem::Kind::Artist);
+        QCOMPARE(cont1.shelves.first().items.first().browseId, QStringLiteral("UC1234567890abcdef"));
+        QCOMPARE(cont1.shelves.first().items.first().title, QStringLiteral("Library Artist One"));
+
+        const QByteArray artistsAppendRaw = R"json({
+          "onResponseReceivedActions": [{
+            "appendContinuationItemsAction": {
+              "continuationItems": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCabcdef1234567890",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                        }
+                      }
+                    },
+                    "flexColumns": [
+                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Subscribed Artist Two" }] } } },
+                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "1.2M subscribers" }] } } }
+                    ]
+                  }
+                },
+                {
+                  "continuationItemRenderer": {
+                    "continuationEndpoint": {
+                      "continuationCommand": { "token": "ART_CONT_3" }
+                    }
+                  }
+                }
+              ]
+            }
+          }]
+        })json";
+
+        const BrowseDetailData cont2 = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(artistsAppendRaw).object(),
+            QStringLiteral("FEmusic_library_corpus_artists"));
+        QCOMPARE(cont2.continuation, QStringLiteral("ART_CONT_3"));
+        QCOMPARE(cont2.shelves.size(), 1);
+        QCOMPARE(cont2.shelves.first().items.size(), 1);
+        QCOMPARE(cont2.shelves.first().items.first().kind, ShelfItem::Kind::Artist);
+        QCOMPARE(cont2.shelves.first().items.first().browseId, QStringLiteral("UCabcdef1234567890"));
+    }
 };
 
 QTEST_MAIN(TestInnertubeParser)

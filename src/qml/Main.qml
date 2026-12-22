@@ -45,12 +45,19 @@ Kirigami.ApplicationWindow {
     property bool nowPlayingOpen: false
     property bool couchMode: false
     property int preCouchVisibility: Window.Windowed
+    property int lastNonFullScreenVisibility: Window.Windowed
+    property bool couchTransitioning: false
     property bool navCollapsed: false
     property int currentNavIndex: 0
     property real savedSearchScrollY: 0
+    property var navBackStack: []
+    property var navForwardStack: []
+    property var currentNavEntry: ({ type: "section", navIndex: 0 })
+    property bool restoringNavHistory: false
 
     readonly property bool modalDialogOpen: authDialog.opened
                                            || equalizerDialog.opened
+                                           || likedTriageDialog.opened
                                            || playlistPickerDialog.opened
                                            || switchVersionDialog.opened
                                            || shortcutsDialog.opened
@@ -127,7 +134,8 @@ Kirigami.ApplicationWindow {
         return -1
     }
 
-    readonly property bool canGoBack: root.nowPlayingOpen || pageStack.depth > 1
+    readonly property bool canGoBack: root.couchMode || root.nowPlayingOpen || root.navBackStack.length > 0 || pageStack.depth > 1
+    readonly property bool canGoForward: !root.couchMode && !root.nowPlayingOpen && root.navForwardStack.length > 0
     readonly property string currentPageTitle: {
         if (root.nowPlayingOpen) {
             return i18n("Now Playing")
@@ -361,15 +369,37 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Timer {
+        id: couchTransitionTimer
+        interval: 400
+        repeat: false
+        onTriggered: root.couchTransitioning = false
+    }
+
+    Timer {
+        id: couchRestoreMaxTimer
+        interval: 90
+        repeat: false
+        onTriggered: {
+            if (!root.couchMode && root.preCouchVisibility === Window.Maximized
+                    && root.visibility !== Window.Maximized) {
+                root.showMaximized()
+            }
+        }
+    }
+
     function enterCouchMode() {
         root.clearTextInputFocus()
         if (root.couchMode) {
             return
         }
         root.miniPlayerMode = false
-        if (root.visibility !== Window.FullScreen && root.visibility !== Window.Hidden) {
-            root.preCouchVisibility = root.visibility
-        }
+        root.preCouchVisibility = (root.visibility === Window.Maximized
+                                     || root.lastNonFullScreenVisibility === Window.Maximized)
+                                    ? Window.Maximized
+                                    : Window.Windowed
+        root.couchTransitioning = true
+        couchTransitionTimer.restart()
         nowPlayingSheet.activeTab = 1
         nowPlayingSheet.sidePanelOpen = true
         root.nowPlayingOpen = true
@@ -381,13 +411,14 @@ Kirigami.ApplicationWindow {
         if (!root.couchMode) {
             return
         }
+        root.couchTransitioning = true
         root.couchMode = false
-        if (root.visibility === Window.FullScreen) {
-            if (root.preCouchVisibility === Window.Maximized) {
-                root.showMaximized()
-            } else {
-                root.showNormal()
-            }
+        couchTransitionTimer.restart()
+        if (root.preCouchVisibility === Window.Maximized) {
+            root.visibility = Window.Maximized
+            couchRestoreMaxTimer.restart()
+        } else {
+            root.showNormal()
         }
     }
 
@@ -400,7 +431,12 @@ Kirigami.ApplicationWindow {
     }
 
     onVisibilityChanged: function(vis) {
-        if (root.couchMode && vis !== Window.FullScreen && vis !== Window.Hidden) {
+        if (!root.couchMode && !root.couchTransitioning
+                && (vis === Window.Maximized || vis === Window.Windowed)) {
+            root.lastNonFullScreenVisibility = vis
+        }
+        if (root.couchMode && !root.couchTransitioning
+                && vis !== Window.FullScreen && vis !== Window.Hidden) {
             root.couchMode = false
         }
     }
@@ -423,6 +459,54 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    function navEntriesEqual(a, b) {
+        if (!a || !b || a.type !== b.type) {
+            return false
+        }
+        if (a.type === "section") {
+            return a.navIndex === b.navIndex
+        }
+        return a.browseId === b.browseId && (a.params || "") === (b.params || "")
+    }
+
+    function pushNavHistory(nextEntry) {
+        if (root.restoringNavHistory) {
+            root.currentNavEntry = nextEntry
+            return
+        }
+        if (root.navEntriesEqual(root.currentNavEntry, nextEntry)) {
+            return
+        }
+        const back = root.navBackStack.slice()
+        if (root.currentNavEntry) {
+            back.push(root.currentNavEntry)
+            if (back.length > 50) {
+                back.shift()
+            }
+        }
+        root.navBackStack = back
+        root.navForwardStack = []
+        root.currentNavEntry = nextEntry
+    }
+
+    function applyNavEntry(entry, tryPopIfSameSection) {
+        if (!entry) {
+            return
+        }
+        root.restoringNavHistory = true
+        if (entry.type === "detail") {
+            root.openBrowseDetail(entry.browseId, entry.params || "")
+        } else if (tryPopIfSameSection
+                   && pageStack.depth > 1
+                   && entry.navIndex === root.currentNavIndex) {
+            pageStack.pop()
+            root.currentNavEntry = entry
+        } else {
+            root.navigateToSection(entry.navIndex)
+        }
+        root.restoringNavHistory = false
+    }
+
     function navigateBack() {
         if (root.couchMode) {
             root.exitCouchMode()
@@ -432,11 +516,54 @@ Kirigami.ApplicationWindow {
             root.nowPlayingOpen = false
             return true
         }
+        if (root.navBackStack.length > 0) {
+            const back = root.navBackStack.slice()
+            const target = back.pop()
+            const fwd = root.navForwardStack.slice()
+            if (root.currentNavEntry) {
+                fwd.push(root.currentNavEntry)
+            }
+            root.navBackStack = back
+            root.navForwardStack = fwd
+            root.applyNavEntry(target, true)
+            return true
+        }
         if (pageStack.depth > 1) {
             pageStack.pop()
+            root.currentNavEntry = { type: "section", navIndex: root.currentNavIndex }
             return true
         }
         return false
+    }
+
+    function navigateForward() {
+        if (root.couchMode || root.nowPlayingOpen || root.navForwardStack.length === 0) {
+            return false
+        }
+        const fwd = root.navForwardStack.slice()
+        const target = fwd.pop()
+        const back = root.navBackStack.slice()
+        if (root.currentNavEntry) {
+            back.push(root.currentNavEntry)
+        }
+        root.navForwardStack = fwd
+        root.navBackStack = back
+        root.applyNavEntry(target, false)
+        return true
+    }
+
+    function handleMouseBack() {
+        if (root.modalDialogOpen || root.miniPlayerMode) {
+            return
+        }
+        root.navigateBack()
+    }
+
+    function handleMouseForward() {
+        if (root.modalDialogOpen || root.miniPlayerMode) {
+            return
+        }
+        root.navigateForward()
     }
 
     function refreshCurrentView() {
@@ -474,6 +601,7 @@ Kirigami.ApplicationWindow {
             root.savedSearchScrollY = pageStack.currentItem.flickable.contentY
         }
         nowPlayingOpen = false
+        root.pushNavHistory({ type: "section", navIndex: index })
         currentNavIndex = index
         const libTab = libraryTabForNavIndex(index)
         if (libTab >= 0) {
@@ -533,6 +661,7 @@ Kirigami.ApplicationWindow {
             root.exitCouchMode()
         }
         nowPlayingOpen = false
+        root.pushNavHistory({ type: "detail", browseId: browseId, params: params || "" })
         if (!(pageStack.currentItem && pageStack.currentItem.objectName === "detailPage")) {
             pageStack.push(detailPageComponent)
         }
@@ -1190,6 +1319,7 @@ Kirigami.ApplicationWindow {
                     isMaximized: root.visibility === Window.Maximized
                     pageTitle: root.currentPageTitle
                     canGoBack: root.canGoBack
+                    canGoForward: root.canGoForward
                     anonymousMode: authManager.anonymousMode
                     showRefresh: !root.nowPlayingOpen && (root.currentNavIndex === 0
                                                           || (root.currentNavIndex >= 2 && root.currentNavIndex <= 7)
@@ -1201,6 +1331,7 @@ Kirigami.ApplicationWindow {
                                      && !(pageStack.currentItem && pageStack.currentItem.objectName === "detailPage")
                     newPlaylistEnabled: authManager.signedIn
                     onBackRequested: root.navigateBack()
+                    onForwardRequested: root.navigateForward()
                     onAnonymousBadgeClicked: authManager.toggleAnonymousMode()
                     onRefreshRequested: root.refreshCurrentView()
                     onNewPlaylistRequested: {
@@ -1412,6 +1543,13 @@ Kirigami.ApplicationWindow {
     }
 
     Shortcut {
+        sequence: "Alt+Right"
+        context: Qt.WindowShortcut
+        enabled: root.canGoForward && !root.miniPlayerMode
+        onActivated: root.navigateForward()
+    }
+
+    Shortcut {
         sequences: ["Ctrl+K", "Ctrl+F"]
         context: Qt.WindowShortcut
         enabled: !root.miniPlayerMode
@@ -1482,6 +1620,7 @@ Kirigami.ApplicationWindow {
             objectName: "libraryPage"
             onOpenBrowse: function(bId, p) { root.openBrowseDetail(bId, p) }
             onOpenAuthDialog: authDialog.open()
+            onOpenLikedTriage: likedTriageDialog.openTriage()
             onAddTrackToPlaylist: function(t) { root.openPlaylistPicker(t) }
             onSwitchVersion: function(t) { root.openSwitchVersion(t) }
         }
@@ -1531,6 +1670,11 @@ Kirigami.ApplicationWindow {
 
     EqualizerDialog {
         id: equalizerDialog
+        anchors.centerIn: Controls.Overlay.overlay
+    }
+
+    LikedTriageDialog {
+        id: likedTriageDialog
         anchors.centerIn: Controls.Overlay.overlay
     }
 

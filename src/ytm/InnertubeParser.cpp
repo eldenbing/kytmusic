@@ -282,13 +282,24 @@ ShelfItem::Kind kindFromPageType(const QString &pageType, const QString &browseI
         || browseId.startsWith(QStringLiteral("PL"))) {
         return ShelfItem::Kind::Playlist;
     }
-    if (pageType == QStringLiteral("MUSIC_PAGE_TYPE_ARTIST") || browseId.startsWith(QStringLiteral("UC"))) {
+    if (pageType == QStringLiteral("MUSIC_PAGE_TYPE_ARTIST")
+        || pageType == QStringLiteral("MUSIC_PAGE_TYPE_LIBRARY_ARTIST")
+        || browseId.startsWith(QStringLiteral("UC"))
+        || browseId.startsWith(QStringLiteral("MPLAUC"))) {
         return ShelfItem::Kind::Artist;
     }
     if (pageType == QStringLiteral("MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE")) {
         return ShelfItem::Kind::Track;
     }
     return ShelfItem::Kind::Unknown;
+}
+
+QString canonicalArtistBrowseId(const QString &browseId)
+{
+    if (browseId.startsWith(QStringLiteral("MPLAUC"))) {
+        return browseId.mid(4);
+    }
+    return browseId;
 }
 
 QString primaryArtistKeyForTrack(const TrackItem &t)
@@ -594,6 +605,9 @@ ShelfItem parseResponsiveListItem(const QJsonObject &renderer)
     if (item.kind == ShelfItem::Kind::Unknown && !item.videoId.isEmpty()) {
         item.kind = ShelfItem::Kind::Track;
     }
+    if (item.kind == ShelfItem::Kind::Artist) {
+        item.browseId = canonicalArtistBrowseId(item.browseId);
+    }
 
     if (item.subtitle.isEmpty()) {
         QStringList sub;
@@ -677,6 +691,9 @@ ShelfItem parseTwoRowItem(const QJsonObject &renderer)
     parseRunsMetadata(subtitleObj.value(QStringLiteral("runs")).toArray(),
                       item.artists, item.album, item.durationSeconds, item.durationText, plainParts);
     item.subtitle = InnertubeParser::extractRunText(subtitleObj);
+    if (item.kind == ShelfItem::Kind::Artist) {
+        item.browseId = canonicalArtistBrowseId(item.browseId);
+    }
     return item;
 }
 
@@ -2082,17 +2099,23 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
             if (detail.continuation.isEmpty()) {
                 detail.continuation = extractContinuationFromArray(plCont.value(QStringLiteral("continuations")).toArray());
             }
+            HomeShelf contShelf;
             for (const auto &cVal : plCont.value(QStringLiteral("contents")).toArray()) {
                 const QJsonObject cObj = cVal.toObject();
                 const QJsonObject item = cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
                 if (!item.isEmpty()) {
-                    TrackItem t = trackFromResponsiveListItem(item, albumFallback, trackArtistFallback);
-                    applyDetailAlbumArt(t);
-                    if (!t.setVideoId.isEmpty()) {
-                        detail.isEditable = true;
-                    }
-                    if (t.isValid()) {
-                        detail.tracks.append(std::move(t));
+                    ShelfItem s = parseResponsiveListItem(item);
+                    if (!s.videoId.isEmpty()) {
+                        TrackItem t = trackFromResponsiveListItem(item, albumFallback, trackArtistFallback);
+                        applyDetailAlbumArt(t);
+                        if (!t.setVideoId.isEmpty()) {
+                            detail.isEditable = true;
+                        }
+                        if (t.isValid()) {
+                            detail.tracks.append(std::move(t));
+                        }
+                    } else if (!s.browseId.isEmpty() || !s.title.isEmpty()) {
+                        contShelf.items.append(std::move(s));
                     }
                 } else if (detail.continuation.isEmpty()) {
                     const QString tok = extractContItemToken(cObj);
@@ -2100,6 +2123,9 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                         detail.continuation = tok;
                     }
                 }
+            }
+            if (!contShelf.items.isEmpty()) {
+                detail.shelves.append(std::move(contShelf));
             }
         }
     }
@@ -2193,17 +2219,28 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
         if (appendAction.isEmpty()) {
             continue;
         }
+        HomeShelf contShelf;
         for (const auto &cVal : appendAction.value(QStringLiteral("continuationItems")).toArray()) {
             const QJsonObject cObj = cVal.toObject();
             const QJsonObject item = cObj.value(QStringLiteral("musicResponsiveListItemRenderer")).toObject();
             if (!item.isEmpty()) {
-                TrackItem t = trackFromResponsiveListItem(item, albumFallback, trackArtistFallback);
-                applyDetailAlbumArt(t);
-                if (!t.setVideoId.isEmpty()) {
-                    detail.isEditable = true;
+                ShelfItem s = parseResponsiveListItem(item);
+                if (!s.videoId.isEmpty()) {
+                    TrackItem t = trackFromResponsiveListItem(item, albumFallback, trackArtistFallback);
+                    applyDetailAlbumArt(t);
+                    if (!t.setVideoId.isEmpty()) {
+                        detail.isEditable = true;
+                    }
+                    if (t.isValid()) {
+                        detail.tracks.append(std::move(t));
+                    }
+                } else if (!s.browseId.isEmpty() || !s.title.isEmpty()) {
+                    contShelf.items.append(std::move(s));
                 }
-                if (t.isValid()) {
-                    detail.tracks.append(std::move(t));
+            } else if (cObj.contains(QStringLiteral("musicTwoRowItemRenderer"))) {
+                ShelfItem s = parseTwoRowItem(cObj.value(QStringLiteral("musicTwoRowItemRenderer")).toObject());
+                if (!s.browseId.isEmpty() || !s.videoId.isEmpty() || !s.title.isEmpty()) {
+                    contShelf.items.append(std::move(s));
                 }
             } else if (detail.continuation.isEmpty()) {
                 const QString tok = extractContItemToken(cObj);
@@ -2211,6 +2248,9 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                     detail.continuation = tok;
                 }
             }
+        }
+        if (!contShelf.items.isEmpty()) {
+            detail.shelves.append(std::move(contShelf));
         }
     }
 

@@ -113,7 +113,8 @@ Kirigami.Dialog {
                 { label: i18n("Toggle Now Playing sheet"), keys: ["N"] },
                 { label: i18n("Toggle Fullscreen / Couch Lyrics Mode"), keys: ["F", "F11"] },
                 { label: i18n("Exit Fullscreen or close Now Playing"), keys: ["Esc"] },
-                { label: i18n("Navigate back"), keys: ["Alt+←"] }
+                { label: i18n("Navigate back"), keys: ["Alt+←", "Mouse Back"] },
+                { label: i18n("Navigate forward"), keys: ["Alt+→", "Mouse Fwd"] }
             ]
         }
 

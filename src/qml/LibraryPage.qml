@@ -32,11 +32,41 @@ Kirigami.ScrollablePage {
 
     signal openBrowse(string browseId, string params)
     signal openAuthDialog()
+    signal openLikedTriage()
     signal addTrackToPlaylist(var track)
     signal switchVersion(var track)
 
     property string albumFilterText: ""
     property int albumSortMode: 0 // 0=Recently Saved, 1=Title A-Z, 2=Artist A-Z, 3=Year
+    property string artistFilterText: ""
+    property bool artistSubscribedOnly: false
+    property int artistSortMode: 0 // 0=Default, 1=Name A-Z
+
+    readonly property var filteredSortedArtists: {
+        const src = appController.libraryArtists || []
+        const needle = root.artistFilterText.trim().toLowerCase()
+        const out = []
+        for (let i = 0; i < src.length; ++i) {
+            const a = src[i]
+            if (root.artistSubscribedOnly && a.isSubscribed !== true) {
+                continue
+            }
+            if (needle.length > 0) {
+                const t = (a.title || "").toLowerCase()
+                const sub = (a.subtitle || "").toLowerCase()
+                if (!t.includes(needle) && !sub.includes(needle)) {
+                    continue
+                }
+            }
+            out.push(a)
+        }
+        if (root.artistSortMode === 1) {
+            out.sort(function(a, b) {
+                return (a.title || "").localeCompare(b.title || "")
+            })
+        }
+        return out
+    }
 
     readonly property var filteredSortedAlbums: {
         const src = appController.libraryAlbums || []
@@ -159,6 +189,7 @@ Kirigami.ScrollablePage {
                             && appController.libraryTracksModel.count === 0
                             && appController.libraryShelvesModel.count === 0
                             && !(appController.activeLibraryTab === 2 && appController.libraryAlbums.length > 0)
+                            && !(appController.activeLibraryTab === 3 && appController.libraryArtists.length > 0)
                     visible: active
                     Layout.fillWidth: true
                     Layout.leftMargin: 28
@@ -531,9 +562,198 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                // Shelves for Playlists & Artists tabs (tabs 1 and 3)
+                // Responsive Artists Grid Tab (tabIndex === 3)
+                ColumnLayout {
+                    visible: appController.activeLibraryTab === 3 && !authManager.anonymousMode
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 28
+                    spacing: 16
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        visible: appController.libraryArtists.length > 0 || root.artistFilterText.length > 0
+
+                        Controls.TextField {
+                            id: artistFilterField
+                            width: Theme.px(280)
+                            height: Theme.px(36)
+                            placeholderText: i18n("Filter artists…")
+                            text: root.artistFilterText
+                            onTextChanged: root.artistFilterText = text
+                        }
+
+                        Controls.Button {
+                            text: i18n("All")
+                            checkable: true
+                            checked: !root.artistSubscribedOnly
+                            onClicked: root.artistSubscribedOnly = false
+                        }
+
+                        Controls.Button {
+                            text: i18n("Subscribed")
+                            checkable: true
+                            checked: root.artistSubscribedOnly
+                            onClicked: root.artistSubscribedOnly = true
+                        }
+
+                        Controls.ComboBox {
+                            width: Theme.px(160)
+                            height: Theme.px(36)
+                            model: [i18n("Sort: Default"), i18n("Sort: Name A–Z")]
+                            currentIndex: root.artistSortMode
+                            onActivated: function(idx) { root.artistSortMode = idx }
+                        }
+
+                        Controls.Label {
+                            height: Theme.px(36)
+                            verticalAlignment: Text.AlignVCenter
+                            text: i18np("%1 artist", "%1 artists", root.filteredSortedArtists.length)
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSm
+                        }
+                    }
+
+                    Kirigami.PlaceholderMessage {
+                        Layout.fillWidth: true
+                        Layout.margins: 36
+                        visible: !appController.libraryLoading && root.filteredSortedArtists.length === 0
+                                 && authManager.signedIn
+                        icon.name: "view-media-artist"
+                        text: root.artistFilterText.trim().length > 0 || root.artistSubscribedOnly
+                              ? i18n("No matching artists")
+                              : i18n("No followed or library artists yet")
+                        explanation: root.artistFilterText.trim().length > 0 || root.artistSubscribedOnly
+                                     ? i18n("Try clearing your filter or switching back to All.")
+                                     : i18n("Follow artists or save their songs to see them here.")
+                    }
+
+                    Flow {
+                        visible: root.filteredSortedArtists.length > 0
+                        Layout.fillWidth: true
+                        spacing: 16
+
+                        Repeater {
+                            model: appController.activeLibraryTab === 3 ? root.filteredSortedArtists : []
+                            delegate: Item {
+                                id: artistCard
+                                required property var modelData
+                                width: Theme.cardWidth
+                                height: Theme.cardWidth + Theme.px(52)
+
+                                readonly property bool hovered: artistHover.hovered
+                                readonly property bool isFollowed: artistCard.modelData.isSubscribed === true
+
+                                HoverHandler { id: artistHover }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: function(mouse) {
+                                        if (mouse.button === Qt.RightButton) {
+                                            artistCtxLoader.active = true
+                                            if (artistCtxLoader.item) {
+                                                artistCtxLoader.item.popup()
+                                            }
+                                        } else {
+                                            root.openBrowse(artistCard.modelData.browseId || "", "")
+                                        }
+                                    }
+                                }
+
+                                Loader {
+                                    id: artistCtxLoader
+                                    active: false
+                                    sourceComponent: Controls.Menu {
+                                        Controls.MenuItem {
+                                            text: i18n("Open Artist")
+                                            icon.name: "view-media-artist"
+                                            onTriggered: root.openBrowse(artistCard.modelData.browseId || "", "")
+                                        }
+                                        Controls.MenuItem {
+                                            text: artistCard.isFollowed ? i18n("Unfollow Artist") : i18n("Follow Artist")
+                                            icon.name: artistCard.isFollowed ? "list-remove-user" : "list-add-user"
+                                            onTriggered: appController.toggleFollowArtist(
+                                                artistCard.modelData.browseId || "",
+                                                artistCard.modelData.title || "",
+                                                artistCard.isFollowed)
+                                        }
+                                        Controls.MenuItem {
+                                            text: i18n("Copy Link")
+                                            icon.name: "edit-copy"
+                                            onTriggered: appController.copyBrowseLink(artistCard.modelData.browseId || "", "")
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 4
+                                    spacing: 8
+
+                                    Item {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: width
+                                        Layout.minimumHeight: width
+
+                                        Kirigami.ShadowedRectangle {
+                                            anchors.fill: parent
+                                            radius: width / 2
+                                            color: Theme.bgCard
+                                            shadow.size: artistCard.hovered ? Theme.px(22) : Theme.px(12)
+                                            shadow.yOffset: artistCard.hovered ? Theme.px(8) : Theme.px(4)
+                                            shadow.color: Theme.shadowColor
+
+                                            RoundedImage {
+                                                anchors.fill: parent
+                                                source: artistCard.modelData.imageSource || ""
+                                                radius: width / 2
+                                                maxDecodeSize: 256
+                                                hoverZoom: true
+                                                forceZoom: artistCard.hovered
+                                                placeholderColor: Theme.bgSurface
+                                                fallbackIcon: "view-media-artist"
+                                                fallbackIconSize: 42
+                                            }
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Controls.Label {
+                                            Layout.fillWidth: true
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: artistCard.modelData.title || ""
+                                            color: Theme.textPrimary
+                                            font.pixelSize: Theme.fontBody
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Controls.Label {
+                                            Layout.fillWidth: true
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: artistCard.isFollowed
+                                                  ? (artistCard.modelData.subtitle || i18n("Subscribed"))
+                                                  : (artistCard.modelData.subtitle || i18n("Library Artist"))
+                                            color: artistCard.isFollowed ? Theme.accent : Theme.textSecondary
+                                            font.pixelSize: Theme.fontSm
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Shelves for Playlists tab (tab 1)
                 Repeater {
-                    model: (appController.activeLibraryTab === 1 || appController.activeLibraryTab === 3)
+                    model: appController.activeLibraryTab === 1
                            ? appController.libraryShelvesModel
                            : null
                     delegate: ShelfCarousel {
@@ -558,6 +778,7 @@ Kirigami.ScrollablePage {
                 // Play / Shuffle + Filter / Sort Toolbar for Track Tabs (Liked Songs, History, Uploads, Downloads)
                 Flow {
                     visible: appController.activeLibraryTab !== 2
+                             && appController.activeLibraryTab !== 3
                              && appController.libraryTracksModel.totalCount > 0
                     Layout.fillWidth: true
                     Layout.leftMargin: 28
@@ -633,6 +854,44 @@ Kirigami.ScrollablePage {
                             hoverEnabled: true
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: appController.playLibraryAll(true)
+                        }
+                    }
+
+                    Rectangle {
+                        visible: appController.activeLibraryTab === 0
+                                 && authManager.signedIn
+                                 && !authManager.anonymousMode
+                                 && appController.libraryTracksModel.totalCount > 0
+                        implicitWidth: libCleanupRow.implicitWidth + Theme.px(24)
+                        implicitHeight: Theme.px(34)
+                        radius: Theme.radiusPill
+                        color: libCleanupMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
+                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                        RowLayout {
+                            id: libCleanupRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Kirigami.Icon {
+                                source: "edit-clear-list"
+                                Layout.preferredWidth: Theme.iconMd
+                                Layout.preferredHeight: Theme.iconMd
+                                color: Theme.accent
+                            }
+                            Controls.Label {
+                                text: i18n("Clean Up")
+                                color: Theme.textPrimary
+                                font.pixelSize: Theme.fontBody
+                                font.weight: Font.Medium
+                            }
+                        }
+
+                        MouseArea {
+                            id: libCleanupMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.openLikedTriage()
                         }
                     }
 
@@ -736,7 +995,8 @@ Kirigami.ScrollablePage {
                     visible: appController.libraryLoading
                              && (appController.libraryTracksModel.count > 0
                                  || appController.libraryShelvesModel.count > 0
-                                 || (appController.activeLibraryTab === 2 && appController.libraryAlbums.length > 0))
+                                 || (appController.activeLibraryTab === 2 && appController.libraryAlbums.length > 0)
+                                 || (appController.activeLibraryTab === 3 && appController.libraryArtists.length > 0))
                     running: visible && (!Window.window || Window.window.visible)
                     Layout.alignment: Qt.AlignHCenter
                 }
