@@ -413,10 +413,17 @@ Kirigami.ScrollablePage {
                         Layout.maximumWidth: Theme.px(320)
                         Layout.preferredHeight: Theme.px(34)
                         placeholderText: i18n("Filter tracks…")
-                        text: appController.detailTracksModel.filterText
                         onTextChanged: {
                             if (appController.detailTracksModel.filterText !== text) {
                                 appController.detailTracksModel.filterText = text
+                            }
+                        }
+                        Connections {
+                            target: appController.detailTracksModel
+                            function onFilterSortChanged() {
+                                if (detailFilterField.text !== appController.detailTracksModel.filterText) {
+                                    detailFilterField.text = appController.detailTracksModel.filterText
+                                }
                             }
                         }
                     }

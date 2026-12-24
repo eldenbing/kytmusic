@@ -2068,9 +2068,13 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
             .toString();
     };
 
+    const bool isLikedPlaylist = (browseId == QStringLiteral("VLLM") || browseId == QStringLiteral("LM"));
+    const bool isHistoryFeed = (browseId == QStringLiteral("FEmusic_history"));
+    bool hasPlaylistShelf = false;
+
     const QJsonObject contContents = root.value(QStringLiteral("continuationContents")).toObject();
     if (!contContents.isEmpty()) {
-        if (contContents.contains(QStringLiteral("gridContinuation"))) {
+        if (!isLikedPlaylist && contContents.contains(QStringLiteral("gridContinuation"))) {
             const QJsonObject gridCont = contContents.value(QStringLiteral("gridContinuation")).toObject();
             if (detail.continuation.isEmpty()) {
                 detail.continuation = extractContinuationFromArray(gridCont.value(QStringLiteral("continuations")).toArray());
@@ -2089,11 +2093,13 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                 detail.shelves.append(std::move(shelf));
             }
         }
-        const QJsonObject plCont = contContents.contains(QStringLiteral("musicPlaylistShelfContinuation"))
+        const bool hasPlCont = contContents.contains(QStringLiteral("musicPlaylistShelfContinuation"));
+        const QJsonObject plCont = hasPlCont
                                        ? contContents.value(QStringLiteral("musicPlaylistShelfContinuation")).toObject()
-                                       : contContents.value(QStringLiteral("musicShelfContinuation")).toObject();
+                                       : ((isLikedPlaylist) ? QJsonObject()
+                                                            : contContents.value(QStringLiteral("musicShelfContinuation")).toObject());
         if (!plCont.isEmpty()) {
-            if (contContents.contains(QStringLiteral("musicPlaylistShelfContinuation"))) {
+            if (hasPlCont) {
                 detail.isPlaylist = true;
             }
             if (detail.continuation.isEmpty()) {
@@ -2135,6 +2141,7 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
         if (obj.contains(QStringLiteral("musicPlaylistShelfRenderer"))) {
             const QJsonObject plShelf = obj.value(QStringLiteral("musicPlaylistShelfRenderer")).toObject();
             detail.isPlaylist = true;
+            hasPlaylistShelf = true;
             if (detail.playlistId.isEmpty()) {
                 detail.playlistId = plShelf.value(QStringLiteral("playlistId")).toString();
             }
@@ -2161,11 +2168,21 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                 }
             }
         } else if (obj.contains(QStringLiteral("musicShelfRenderer"))) {
+            if (isLikedPlaylist) {
+                // Never mix "Suggestions" / recommended musicShelfRenderer tracks into Liked Songs.
+                continue;
+            }
             const QJsonObject mShelf = obj.value(QStringLiteral("musicShelfRenderer")).toObject();
+            HomeShelf parsedShelf = parseMusicShelf(mShelf);
+            if (detail.isPlaylist && !isHistoryFeed && (hasPlaylistShelf || !parsedShelf.title.isEmpty())) {
+                if (!parsedShelf.items.isEmpty()) {
+                    detail.shelves.append(std::move(parsedShelf));
+                }
+                continue;
+            }
             if (detail.continuation.isEmpty()) {
                 detail.continuation = extractContinuationFromArray(mShelf.value(QStringLiteral("continuations")).toArray());
             }
-            HomeShelf parsedShelf = parseMusicShelf(mShelf);
             if (detail.isAlbum || detail.isPlaylist || parsedShelf.isTrackShelf) {
                 for (const auto &cVal : mShelf.value(QStringLiteral("contents")).toArray()) {
                     const QJsonObject cObj = cVal.toObject();
@@ -2187,11 +2204,17 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                 detail.shelves.append(std::move(parsedShelf));
             }
         } else if (obj.contains(QStringLiteral("musicCarouselShelfRenderer"))) {
+            if (isLikedPlaylist) {
+                continue;
+            }
             HomeShelf shelf = parseCarouselShelf(obj.value(QStringLiteral("musicCarouselShelfRenderer")).toObject());
             if (!shelf.items.isEmpty()) {
                 detail.shelves.append(std::move(shelf));
             }
         } else if (obj.contains(QStringLiteral("gridRenderer"))) {
+            if (isLikedPlaylist) {
+                continue;
+            }
             HomeShelf shelf;
             const QJsonObject grid = obj.value(QStringLiteral("gridRenderer")).toObject();
             if (detail.continuation.isEmpty()) {

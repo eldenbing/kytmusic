@@ -328,6 +328,15 @@ void InnertubeClient::postInnertube(const QString &endpoint,
             return;
         }
         const QJsonObject obj = doc.object();
+        if (obj.contains(QStringLiteral("error"))) {
+            const QString msg = obj.value(QStringLiteral("error"))
+                                    .toObject()
+                                    .value(QStringLiteral("message"))
+                                    .toString()
+                                    .trimmed();
+            cb(QJsonObject(), msg.isEmpty() ? QStringLiteral("YouTube Music API error") : msg);
+            return;
+        }
         if (sentSignedIn && m_auth && responseLoggedInState(obj) == 0) {
             m_auth->notifyServerLoggedOut();
         }

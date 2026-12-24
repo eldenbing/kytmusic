@@ -90,6 +90,207 @@ Kirigami.ScrollablePage {
         }
     ]
 
+    header: Rectangle {
+        readonly property bool showToolbar: appController.activeLibraryTab !== 1
+                                            && appController.activeLibraryTab !== 2
+                                            && appController.libraryTracksModel.totalCount > 0
+                                            && !(authManager.anonymousMode && appController.activeLibraryTab !== 6)
+        visible: showToolbar
+        implicitHeight: showToolbar ? (libToolbarFlow.implicitHeight + Theme.px(24)) : 0
+        color: Theme.bgCanvas
+        z: 10
+
+        Flow {
+            id: libToolbarFlow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 28
+            anchors.rightMargin: 28
+            spacing: 10
+
+            Rectangle {
+                implicitWidth: libPlayRow.implicitWidth + Theme.px(24)
+                implicitHeight: Theme.px(34)
+                radius: Theme.radiusPill
+                color: libPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
+                opacity: appController.libraryTracksModel.count > 0 ? 1.0 : 0.45
+
+                RowLayout {
+                    id: libPlayRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Kirigami.Icon {
+                        source: "media-playback-start"
+                        Layout.preferredWidth: Theme.iconMd
+                        Layout.preferredHeight: Theme.iconMd
+                        color: Theme.onAccent
+                    }
+                    Controls.Label {
+                        text: i18n("Play")
+                        color: Theme.onAccent
+                        font.pixelSize: Theme.fontBody
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                MouseArea {
+                    id: libPlayMouse
+                    anchors.fill: parent
+                    enabled: appController.libraryTracksModel.count > 0
+                    hoverEnabled: true
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: appController.playLibraryAll(false)
+                }
+            }
+
+            Rectangle {
+                implicitWidth: libShufRow.implicitWidth + Theme.px(24)
+                implicitHeight: Theme.px(34)
+                radius: Theme.radiusPill
+                color: libShufMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
+                opacity: appController.libraryTracksModel.count > 0 ? 1.0 : 0.45
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                RowLayout {
+                    id: libShufRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Kirigami.Icon {
+                        source: "media-playlist-shuffle"
+                        Layout.preferredWidth: Theme.iconMd
+                        Layout.preferredHeight: Theme.iconMd
+                        color: Theme.textPrimary
+                    }
+                    Controls.Label {
+                        text: i18n("Shuffle")
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontBody
+                        font.weight: Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    id: libShufMouse
+                    anchors.fill: parent
+                    enabled: appController.libraryTracksModel.count > 0
+                    hoverEnabled: true
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: appController.playLibraryAll(true)
+                }
+            }
+
+            Rectangle {
+                visible: appController.activeLibraryTab === 0
+                         && authManager.signedIn
+                         && !authManager.anonymousMode
+                         && appController.libraryTracksModel.totalCount > 0
+                implicitWidth: libCleanupRow.implicitWidth + Theme.px(24)
+                implicitHeight: Theme.px(34)
+                radius: Theme.radiusPill
+                color: libCleanupMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                RowLayout {
+                    id: libCleanupRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Kirigami.Icon {
+                        source: "edit-clear-list"
+                        Layout.preferredWidth: Theme.iconMd
+                        Layout.preferredHeight: Theme.iconMd
+                        color: Theme.accent
+                    }
+                    Controls.Label {
+                        text: i18n("Clean Up")
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontBody
+                        font.weight: Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    id: libCleanupMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openLikedTriage()
+                }
+            }
+
+            Controls.TextField {
+                id: libFilterField
+                width: Theme.px(230)
+                height: Theme.px(34)
+                placeholderText: i18n("Filter tracks…")
+                onTextChanged: {
+                    if (appController.libraryTracksModel.filterText !== text) {
+                        appController.libraryTracksModel.filterText = text
+                    }
+                }
+                Connections {
+                    target: appController.libraryTracksModel
+                    function onFilterSortChanged() {
+                        if (libFilterField.text !== appController.libraryTracksModel.filterText) {
+                            libFilterField.text = appController.libraryTracksModel.filterText
+                        }
+                    }
+                }
+            }
+
+            Controls.ToolButton {
+                id: clearLibFilterBtn
+                flat: true
+                hoverEnabled: true
+                focusPolicy: Qt.NoFocus
+                visible: libFilterField.text.length > 0
+                width: Theme.px(28)
+                height: Theme.px(34)
+                onClicked: {
+                    libFilterField.clear()
+                    appController.libraryTracksModel.filterText = ""
+                }
+                background: Rectangle {
+                    radius: Theme.radiusPill
+                    color: clearLibFilterBtn.hovered ? Theme.hoverOverlayStrong : "transparent"
+                }
+                contentItem: Item {
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        width: Theme.iconSm
+                        height: Theme.iconSm
+                        source: "edit-clear"
+                        color: Theme.textSecondary
+                    }
+                }
+            }
+
+            Controls.ComboBox {
+                width: Theme.px(165)
+                height: Theme.px(34)
+                model: [
+                    i18n("Sort: Default"),
+                    i18n("Sort: Title A–Z"),
+                    i18n("Sort: Artist A–Z"),
+                    i18n("Sort: Duration"),
+                    i18n("Sort: Reverse")
+                ]
+                currentIndex: appController.libraryTracksModel.sortMode
+                onActivated: function(idx) { appController.libraryTracksModel.sortMode = idx }
+            }
+
+            Controls.Label {
+                height: Theme.px(34)
+                verticalAlignment: Text.AlignVCenter
+                text: appController.libraryTracksModel.count === appController.libraryTracksModel.totalCount
+                      ? i18np("%1 track", "%1 tracks", appController.libraryTracksModel.totalCount)
+                      : i18n("%1 of %2 tracks", appController.libraryTracksModel.count, appController.libraryTracksModel.totalCount)
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSm
+            }
+        }
+    }
+
     ListView {
         id: libraryList
         clip: true
@@ -553,163 +754,6 @@ Kirigami.ScrollablePage {
                     icon.name: "download"
                     text: i18n("No offline downloads yet")
                     explanation: i18n("Use Download on any track, album, or playlist to listen instantly offline.")
-                }
-
-                // Play / Shuffle + Filter / Sort Toolbar for Track Tabs (Liked Songs, History, Uploads, Downloads)
-                Flow {
-                    visible: appController.activeLibraryTab !== 2
-                             && appController.libraryTracksModel.totalCount > 0
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 28
-                    Layout.rightMargin: 28
-                    Layout.bottomMargin: 8
-                    spacing: 10
-
-                    Rectangle {
-                        implicitWidth: libPlayRow.implicitWidth + Theme.px(24)
-                        implicitHeight: Theme.px(34)
-                        radius: Theme.radiusPill
-                        color: libPlayMouse.containsMouse ? Theme.accentHover : Theme.accent
-                        opacity: appController.libraryTracksModel.count > 0 ? 1.0 : 0.45
-
-                        RowLayout {
-                            id: libPlayRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Kirigami.Icon {
-                                source: "media-playback-start"
-                                Layout.preferredWidth: Theme.iconMd
-                                Layout.preferredHeight: Theme.iconMd
-                                color: Theme.onAccent
-                            }
-                            Controls.Label {
-                                text: i18n("Play")
-                                color: Theme.onAccent
-                                font.pixelSize: Theme.fontBody
-                                font.weight: Font.DemiBold
-                            }
-                        }
-
-                        MouseArea {
-                            id: libPlayMouse
-                            anchors.fill: parent
-                            enabled: appController.libraryTracksModel.count > 0
-                            hoverEnabled: true
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: appController.playLibraryAll(false)
-                        }
-                    }
-
-                    Rectangle {
-                        implicitWidth: libShufRow.implicitWidth + Theme.px(24)
-                        implicitHeight: Theme.px(34)
-                        radius: Theme.radiusPill
-                        color: libShufMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
-                        opacity: appController.libraryTracksModel.count > 0 ? 1.0 : 0.45
-                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
-
-                        RowLayout {
-                            id: libShufRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Kirigami.Icon {
-                                source: "media-playlist-shuffle"
-                                Layout.preferredWidth: Theme.iconMd
-                                Layout.preferredHeight: Theme.iconMd
-                                color: Theme.textPrimary
-                            }
-                            Controls.Label {
-                                text: i18n("Shuffle")
-                                color: Theme.textPrimary
-                                font.pixelSize: Theme.fontBody
-                                font.weight: Font.Medium
-                            }
-                        }
-
-                        MouseArea {
-                            id: libShufMouse
-                            anchors.fill: parent
-                            enabled: appController.libraryTracksModel.count > 0
-                            hoverEnabled: true
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: appController.playLibraryAll(true)
-                        }
-                    }
-
-                    Rectangle {
-                        visible: appController.activeLibraryTab === 0
-                                 && authManager.signedIn
-                                 && !authManager.anonymousMode
-                                 && appController.libraryTracksModel.totalCount > 0
-                        implicitWidth: libCleanupRow.implicitWidth + Theme.px(24)
-                        implicitHeight: Theme.px(34)
-                        radius: Theme.radiusPill
-                        color: libCleanupMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface
-                        Behavior on color { ColorAnimation { duration: Theme.durFast } }
-
-                        RowLayout {
-                            id: libCleanupRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Kirigami.Icon {
-                                source: "edit-clear-list"
-                                Layout.preferredWidth: Theme.iconMd
-                                Layout.preferredHeight: Theme.iconMd
-                                color: Theme.accent
-                            }
-                            Controls.Label {
-                                text: i18n("Clean Up")
-                                color: Theme.textPrimary
-                                font.pixelSize: Theme.fontBody
-                                font.weight: Font.Medium
-                            }
-                        }
-
-                        MouseArea {
-                            id: libCleanupMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.openLikedTriage()
-                        }
-                    }
-
-                    Controls.TextField {
-                        id: libFilterField
-                        width: Theme.px(230)
-                        height: Theme.px(34)
-                        placeholderText: i18n("Filter tracks…")
-                        text: appController.libraryTracksModel.filterText
-                        onTextChanged: {
-                            if (appController.libraryTracksModel.filterText !== text) {
-                                appController.libraryTracksModel.filterText = text
-                            }
-                        }
-                    }
-
-                    Controls.ComboBox {
-                        width: Theme.px(165)
-                        height: Theme.px(34)
-                        model: [
-                            i18n("Sort: Default"),
-                            i18n("Sort: Title A–Z"),
-                            i18n("Sort: Artist A–Z"),
-                            i18n("Sort: Duration"),
-                            i18n("Sort: Reverse")
-                        ]
-                        currentIndex: appController.libraryTracksModel.sortMode
-                        onActivated: function(idx) { appController.libraryTracksModel.sortMode = idx }
-                    }
-
-                    Controls.Label {
-                        height: Theme.px(34)
-                        verticalAlignment: Text.AlignVCenter
-                        text: appController.libraryTracksModel.count === appController.libraryTracksModel.totalCount
-                              ? i18np("%1 track", "%1 tracks", appController.libraryTracksModel.totalCount)
-                              : i18n("%1 of %2 tracks", appController.libraryTracksModel.count, appController.libraryTracksModel.totalCount)
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontSm
-                    }
                 }
             }
         }

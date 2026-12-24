@@ -434,6 +434,7 @@ private:
     QSet<QString> m_discoverSessionVideoIds;
     QSet<QString> m_knownSavedVideoIds;
     QSet<QString> m_knownSavedKeys;
+    QSet<QString> m_recentlyUnlikedVideoIds;
     QList<TrackItem> m_cachedLikedTracks;
     bool m_likedSongsCached = false;
 

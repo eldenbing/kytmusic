@@ -73,6 +73,7 @@ AppController::AppController(AuthManager *auth,
         m_searchCacheOrder.clear();
         m_knownSavedVideoIds.clear();
         m_knownSavedKeys.clear();
+        m_recentlyUnlikedVideoIds.clear();
         m_cachedLikedTracks.clear();
         m_likedSongsCached = false;
         m_playlistTracksCache.clear();
@@ -656,6 +657,13 @@ void AppController::loadLibraryTab(int tabIndex)
         applyCachedMetadata(tracks);
         applyCachedMetadata(shelves);
         if (tabIndex == 0) {
+            if (!m_recentlyUnlikedVideoIds.isEmpty()) {
+                for (int i = tracks.size() - 1; i >= 0; --i) {
+                    if (m_recentlyUnlikedVideoIds.contains(tracks.at(i).videoId)) {
+                        tracks.removeAt(i);
+                    }
+                }
+            }
             m_cachedLikedTracks = tracks;
             m_likedSongsCached = true;
             m_likedContinuation = data.continuation;
@@ -701,6 +709,13 @@ void AppController::loadMoreLibrary()
                                applyCachedMetadata(tracks);
                                applyCachedMetadata(shelves);
                                if (tabIndex == 0) {
+                                   if (!m_recentlyUnlikedVideoIds.isEmpty()) {
+                                       for (int i = tracks.size() - 1; i >= 0; --i) {
+                                           if (m_recentlyUnlikedVideoIds.contains(tracks.at(i).videoId)) {
+                                               tracks.removeAt(i);
+                                           }
+                                       }
+                                   }
                                    m_cachedLikedTracks.append(tracks);
                                    m_likedContinuation = data.continuation;
                                    registerKnownSavedTracks(tracks);
@@ -1314,7 +1329,24 @@ void AppController::rateTrack(const QString &videoId, const QString &rating)
     m_detailTracksModel->updateLikeStatus(videoId, rating);
     m_discoverHistoryModel->updateLikeStatus(videoId, rating);
     if (rating == QLatin1String("LIKE") && !videoId.isEmpty()) {
+        m_recentlyUnlikedVideoIds.remove(videoId);
         m_knownSavedVideoIds.insert(videoId);
+    } else if (rating == QLatin1String("INDIFFERENT") && !videoId.isEmpty()) {
+        m_recentlyUnlikedVideoIds.insert(videoId);
+        m_knownSavedVideoIds.remove(videoId);
+        for (int i = m_cachedLikedTracks.size() - 1; i >= 0; --i) {
+            if (m_cachedLikedTracks.at(i).videoId == videoId) {
+                m_cachedLikedTracks.removeAt(i);
+            }
+        }
+        for (int i = m_triageTrackItems.size() - 1; i >= 0; --i) {
+            if (m_triageTrackItems.at(i).videoId == videoId) {
+                m_triageTrackItems.removeAt(i);
+            }
+        }
+        if (m_activeLibraryTab == 0) {
+            m_libraryTracksModel->removeBySetOrVideoId(QString(), videoId);
+        }
     }
 }
 
@@ -3025,7 +3057,9 @@ void AppController::fetchNextLikedTriagePage(quint64 gen, int remainingPages)
                            }
                            QList<TrackItem> added;
                            for (const TrackItem &t : data.tracks) {
-                               if (t.videoId.isEmpty() || seen.contains(t.videoId)) {
+                               if (t.videoId.isEmpty()
+                                   || seen.contains(t.videoId)
+                                   || self->m_recentlyUnlikedVideoIds.contains(t.videoId)) {
                                    continue;
                                }
                                seen.insert(t.videoId);
@@ -3128,6 +3162,7 @@ void AppController::applyNextLikedTriageRemoval(QStringList remainingIds, int re
                          int nextFailed = failedCount;
                          if (ok) {
                              ++nextRemoved;
+                             self->m_recentlyUnlikedVideoIds.insert(vid);
                              self->m_knownSavedVideoIds.remove(vid);
                              for (int i = self->m_cachedLikedTracks.size() - 1; i >= 0; --i) {
                                  if (self->m_cachedLikedTracks.at(i).videoId == vid) {
@@ -3158,7 +3193,7 @@ void AppController::applyNextLikedTriageRemoval(QStringList remainingIds, int re
                          if (remainingIds.isEmpty()) {
                              self->applyNextLikedTriageRemoval(remainingIds, nextRemoved, nextFailed);
                          } else {
-                             QTimer::singleShot(60, self, [self, remainingIds, nextRemoved, nextFailed]() {
+                             QTimer::singleShot(200, self, [self, remainingIds, nextRemoved, nextFailed]() {
                                  if (self) {
                                      self->applyNextLikedTriageRemoval(remainingIds, nextRemoved, nextFailed);
                                  }

@@ -290,9 +290,17 @@ void TrackListModel::rebuildVisibleTracks()
         break;
     }
 
-    beginResetModel();
-    m_tracks = std::move(filtered);
-    endResetModel();
+    const int oldCount = m_tracks.size();
+    if (oldCount > 0) {
+        beginRemoveRows(QModelIndex(), 0, oldCount - 1);
+        m_tracks.clear();
+        endRemoveRows();
+    }
+    if (!filtered.isEmpty()) {
+        beginInsertRows(QModelIndex(), 0, filtered.size() - 1);
+        m_tracks = std::move(filtered);
+        endInsertRows();
+    }
     emit countChanged();
 }
 

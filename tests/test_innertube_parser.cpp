@@ -1923,6 +1923,99 @@ private slots:
         QCOMPARE(cont2.shelves.first().items.first().kind, ShelfItem::Kind::Artist);
         QCOMPARE(cont2.shelves.first().items.first().browseId, QStringLiteral("UCabcdef1234567890"));
     }
+
+    void testVllmIgnoresSuggestionShelfAndHistoryPreservesTitledShelves()
+    {
+        const QByteArray vllmWithSugRaw = R"json({
+          "contents": {
+            "twoColumnBrowseResultsRenderer": {
+              "secondaryContents": {
+                "sectionListRenderer": {
+                  "contents": [
+                    {
+                      "musicPlaylistShelfRenderer": {
+                        "playlistId": "LM",
+                        "contents": [
+                          {
+                            "musicResponsiveListItemRenderer": {
+                              "playlistItemData": { "videoId": "real_liked_1" },
+                              "flexColumns": [
+                                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Real Liked Track" }] } } },
+                                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Artist A" }] } } }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "musicShelfRenderer": {
+                        "title": { "runs": [{ "text": "Suggestions" }] },
+                        "continuations": [{
+                          "nextContinuationData": { "continuation": "SUG_CONT_SHOULD_IGNORE" }
+                        }],
+                        "contents": [
+                          {
+                            "musicResponsiveListItemRenderer": {
+                              "playlistItemData": { "videoId": "unliked_suggestion_amv" },
+                              "flexColumns": [
+                                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Steins Gate Opening Full AMV" }] } } },
+                                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Random Uploader" }] } } }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        })json";
+
+        const BrowseDetailData vllm = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(vllmWithSugRaw).object(), QStringLiteral("VLLM"));
+        QCOMPARE(vllm.tracks.size(), 1);
+        QCOMPARE(vllm.tracks.first().videoId, QStringLiteral("real_liked_1"));
+        QCOMPARE(vllm.continuation, QString());
+        QVERIFY(vllm.shelves.isEmpty());
+
+        const QByteArray historyRaw = R"json({
+          "contents": {
+            "singleColumnBrowseResultsRenderer": {
+              "tabs": [{
+                "tabRenderer": {
+                  "selected": true,
+                  "content": {
+                    "sectionListRenderer": {
+                      "contents": [{
+                        "musicShelfRenderer": {
+                          "title": { "runs": [{ "text": "Today" }] },
+                          "contents": [{
+                            "musicResponsiveListItemRenderer": {
+                              "playlistItemData": { "videoId": "hist_track_1" },
+                              "flexColumns": [
+                                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Played Today" }] } } },
+                                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Artist B" }] } } }
+                              ]
+                            }
+                          }]
+                        }
+                      }]
+                    }
+                  }
+                }
+              }]
+            }
+          }
+        })json";
+
+        const BrowseDetailData history = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(historyRaw).object(), QStringLiteral("FEmusic_history"));
+        QCOMPARE(history.tracks.size(), 1);
+        QCOMPARE(history.tracks.first().videoId, QStringLiteral("hist_track_1"));
+    }
 };
 
 QTEST_MAIN(TestInnertubeParser)
