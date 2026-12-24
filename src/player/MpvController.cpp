@@ -357,6 +357,10 @@ void MpvController::seek(double seconds)
     const QByteArray posStr = QByteArray::number(clamped, 'f', 2);
     const char *cmd[] = {"seek", posStr.constData(), "absolute", nullptr};
     mpv_command_async(m_mpv, 0, cmd);
+    if (!qFuzzyCompare(m_position + 1.0, clamped + 1.0)) {
+        m_position = clamped;
+        emit positionChanged();
+    }
 }
 
 void MpvController::setVolume(int vol)

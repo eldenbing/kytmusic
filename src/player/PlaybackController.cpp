@@ -266,13 +266,16 @@ void PlaybackController::playTrack(const TrackItem &track)
     m_queue->playNow(track);
 }
 
-void PlaybackController::playTrackList(const QList<TrackItem> &tracks, int startIndex, const QString &playlistId)
+void PlaybackController::playTrackList(const QList<TrackItem> &tracks,
+                                       int startIndex,
+                                       const QString &playlistId,
+                                       bool preserveOrderInShuffle)
 {
     if (tracks.isEmpty()) {
         return;
     }
     m_pendingStartPosition = 0.0;
-    m_queue->playTracks(tracks, startIndex, playlistId);
+    m_queue->playTracks(tracks, startIndex, playlistId, preserveOrderInShuffle);
 }
 
 void PlaybackController::playTrackListShuffled(const QList<TrackItem> &tracks, const QString &playlistId)

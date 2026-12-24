@@ -1048,7 +1048,8 @@ void AppController::playTrackModelAt(TrackListModel *model, int index, const QSt
     if (!model || index < 0 || index >= model->tracks().size()) {
         return;
     }
-    m_playback->playTrackList(model->tracks(), index, playlistId);
+    const bool preserveOrder = (model->sortMode() == TrackListModel::Shuffled);
+    m_playback->playTrackList(model->tracks(), index, playlistId, preserveOrder);
 }
 
 void AppController::playNextFromMap(const QVariantMap &trackMap)
@@ -1115,6 +1116,13 @@ void AppController::fetchRemainingForShuffle(const QString &browseId,
                                    m_detailTracksModel->appendTracks(data.tracks);
                                }
                                m_queue->appendTracksShuffled(data.tracks);
+                               if (isLibrary && m_libraryBrowseId == browseId
+                                   && m_libraryTracksModel->sortMode() == TrackListModel::Shuffled) {
+                                   m_libraryTracksModel->applyShuffledOrder(m_queue->tracks());
+                               } else if (!isLibrary && m_currentDetail.browseId == browseId
+                                          && m_detailTracksModel->sortMode() == TrackListModel::Shuffled) {
+                                   m_detailTracksModel->applyShuffledOrder(m_queue->tracks());
+                               }
                            }
                            if (isLibrary && m_libraryBrowseId == browseId) {
                                m_libraryContinuation = data.continuation;
@@ -1144,12 +1152,16 @@ void AppController::playLibraryAll(bool shuffled)
     const QString plId = m_libraryPlaylistId.isEmpty() ? m_libraryBrowseId : m_libraryPlaylistId;
     if (shuffled) {
         m_playback->playTrackListShuffled(tracks, plId);
+        m_libraryTracksModel->applyShuffledOrder(m_queue->tracks());
         if (!m_libraryContinuation.isEmpty() && !m_libraryBrowseId.isEmpty()) {
             fetchRemainingForShuffle(m_libraryBrowseId, m_libraryContinuation, true, plId, gen, 8);
         }
     } else {
+        if (m_libraryTracksModel->sortMode() == TrackListModel::Shuffled) {
+            m_libraryTracksModel->setSortMode(TrackListModel::DefaultOrder);
+        }
         m_queue->setShuffle(false);
-        m_playback->playTrackList(tracks, 0, plId);
+        m_playback->playTrackList(m_libraryTracksModel->tracks(), 0, plId);
     }
 }
 
@@ -1165,6 +1177,7 @@ void AppController::playDetailAll(bool shuffled)
     const quint64 gen = ++m_shuffleFetchGen;
     if (shuffled) {
         m_playback->playTrackListShuffled(tracks, m_currentDetail.playlistId);
+        m_detailTracksModel->applyShuffledOrder(m_queue->tracks());
         if (!m_detailContinuation.isEmpty() && !m_currentDetail.browseId.isEmpty()) {
             fetchRemainingForShuffle(m_currentDetail.browseId,
                                      m_detailContinuation,
@@ -1174,8 +1187,11 @@ void AppController::playDetailAll(bool shuffled)
                                      8);
         }
     } else {
+        if (m_detailTracksModel->sortMode() == TrackListModel::Shuffled) {
+            m_detailTracksModel->setSortMode(TrackListModel::DefaultOrder);
+        }
         m_queue->setShuffle(false);
-        m_playback->playTrackList(tracks, 0, m_currentDetail.playlistId);
+        m_playback->playTrackList(m_detailTracksModel->tracks(), 0, m_currentDetail.playlistId);
     }
 }
 

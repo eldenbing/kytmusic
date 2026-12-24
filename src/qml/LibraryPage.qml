@@ -273,7 +273,8 @@ Kirigami.ScrollablePage {
                     i18n("Sort: Title A–Z"),
                     i18n("Sort: Artist A–Z"),
                     i18n("Sort: Duration"),
-                    i18n("Sort: Reverse")
+                    i18n("Sort: Reverse"),
+                    i18n("Sort: Shuffled")
                 ]
                 currentIndex: appController.libraryTracksModel.sortMode
                 onActivated: function(idx) { appController.libraryTracksModel.sortMode = idx }

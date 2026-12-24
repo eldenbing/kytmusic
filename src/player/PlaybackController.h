@@ -78,7 +78,10 @@ public:
     void restoreSession();
 
     Q_INVOKABLE void playTrack(const KytMusic::TrackItem &track);
-    void playTrackList(const QList<TrackItem> &tracks, int startIndex = 0, const QString &playlistId = QString());
+    void playTrackList(const QList<TrackItem> &tracks,
+                       int startIndex = 0,
+                       const QString &playlistId = QString(),
+                       bool preserveOrderInShuffle = false);
     void playTrackListShuffled(const QList<TrackItem> &tracks, const QString &playlistId = QString());
     Q_INVOKABLE void startRadio(const QString &videoId, const QString &playlistId = QString());
     Q_INVOKABLE void next();

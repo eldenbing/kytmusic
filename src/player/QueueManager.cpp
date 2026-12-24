@@ -11,6 +11,7 @@ namespace KytMusic {
 
 namespace {
 constexpr int kMaxRecentShuffleHistory = 30;
+constexpr int kMaxPreviousHistory = 100;
 }
 
 QueueManager::QueueManager(CacheDatabase *db, QObject *parent)
@@ -61,43 +62,27 @@ void QueueManager::recordPlayedVideoId(const QString &videoId)
     }
 }
 
+void QueueManager::pushPreviousHistory(const TrackItem &track)
+{
+    if (!track.isValid()) {
+        return;
+    }
+    if (!m_previousHistory.isEmpty() && m_previousHistory.last().videoId == track.videoId) {
+        return;
+    }
+    m_previousHistory.append(track);
+    while (m_previousHistory.size() > kMaxPreviousHistory) {
+        m_previousHistory.removeFirst();
+    }
+}
+
 void QueueManager::shuffleRangeAvoidingRecent(int startIdx)
 {
     if (startIdx < 0 || startIdx >= m_tracks.size() - 1) {
         return;
     }
-    const int rangeLen = m_tracks.size() - startIdx;
-    const int recentWindow = qMin(static_cast<int>(m_recentVideoIds.size()), rangeLen / 2);
-
-    QSet<QString> recentSet;
-    const int recentStart = qMax(0, static_cast<int>(m_recentVideoIds.size()) - recentWindow);
-    for (int i = recentStart; i < m_recentVideoIds.size(); ++i) {
-        recentSet.insert(m_recentVideoIds.at(i));
-    }
-
-    QList<TrackItem> fresh;
-    QList<TrackItem> recent;
-    fresh.reserve(rangeLen);
-    for (int i = startIdx; i < m_tracks.size(); ++i) {
-        const TrackItem &t = m_tracks.at(i);
-        if (!recentSet.isEmpty() && recentSet.contains(t.videoId)) {
-            recent.append(t);
-        } else {
-            fresh.append(t);
-        }
-    }
-
     auto *rng = QRandomGenerator::global();
-    std::shuffle(fresh.begin(), fresh.end(), *rng);
-    std::shuffle(recent.begin(), recent.end(), *rng);
-
-    int outIdx = startIdx;
-    for (auto &t : fresh) {
-        m_tracks[outIdx++] = std::move(t);
-    }
-    for (auto &t : recent) {
-        m_tracks[outIdx++] = std::move(t);
-    }
+    std::shuffle(m_tracks.begin() + startIdx, m_tracks.end(), *rng);
 }
 
 TrackItem QueueManager::currentTrack() const
@@ -147,11 +132,15 @@ void QueueManager::playNow(const TrackItem &track)
     playTracks({track}, 0, track.playlistId);
 }
 
-void QueueManager::playTracks(const QList<TrackItem> &tracks, int startIndex, const QString &playlistId)
+void QueueManager::playTracks(const QList<TrackItem> &tracks,
+                              int startIndex,
+                              const QString &playlistId,
+                              bool preserveOrderInShuffle)
 {
     if (tracks.isEmpty()) {
         return;
     }
+    const TrackItem outgoing = currentTrack();
     const int safeStart = qBound(0, startIndex, tracks.size() - 1);
     m_playlistId = playlistId;
     m_autoplayStartIndex = -1;
@@ -159,14 +148,18 @@ void QueueManager::playTracks(const QList<TrackItem> &tracks, int startIndex, co
     m_tracks = tracks;
     m_currentIndex = safeStart;
 
-    if (m_shuffle && m_tracks.size() > 1) {
+    if (m_shuffle && !preserveOrderInShuffle && m_tracks.size() > 1) {
         TrackItem active = m_tracks.takeAt(m_currentIndex);
         m_tracks.prepend(std::move(active));
         shuffleRangeAvoidingRecent(1);
         m_currentIndex = 0;
     }
 
-    recordPlayedVideoId(currentTrack().videoId);
+    const TrackItem incoming = currentTrack();
+    if (outgoing.isValid() && outgoing.videoId != incoming.videoId) {
+        pushPreviousHistory(outgoing);
+    }
+    recordPlayedVideoId(incoming.videoId);
     emit queueChanged();
     emit currentIndexChanged();
     emit autoplayStateChanged();
@@ -179,6 +172,7 @@ void QueueManager::playTracksShuffled(const QList<TrackItem> &tracks, const QStr
     if (tracks.isEmpty()) {
         return;
     }
+    const TrackItem outgoing = currentTrack();
     const bool shuffleChangedFlag = !m_shuffle;
     m_shuffle = true;
     m_playlistId = playlistId;
@@ -190,7 +184,11 @@ void QueueManager::playTracksShuffled(const QList<TrackItem> &tracks, const QStr
         shuffleRangeAvoidingRecent(0);
     }
     m_currentIndex = 0;
-    recordPlayedVideoId(currentTrack().videoId);
+    const TrackItem incoming = currentTrack();
+    if (outgoing.isValid() && outgoing.videoId != incoming.videoId) {
+        pushPreviousHistory(outgoing);
+    }
+    recordPlayedVideoId(incoming.videoId);
 
     if (shuffleChangedFlag) {
         emit shuffleChanged();
@@ -260,20 +258,21 @@ void QueueManager::appendTracksShuffled(const QList<TrackItem> &tracks)
         existing.insert(t.videoId);
     }
 
+    auto *rng = QRandomGenerator::global();
     int added = 0;
+    const int minInsert = qMax(0, m_currentIndex + 1);
     for (const auto &t : tracks) {
         if (t.isValid() && !existing.contains(t.videoId)) {
             existing.insert(t.videoId);
-            m_tracks.append(t);
             m_unshuffledTracks.append(t);
+            const int upper = m_tracks.size();
+            const int pos = (upper >= minInsert) ? rng->bounded(minInsert, upper + 1) : upper;
+            m_tracks.insert(pos, t);
             ++added;
         }
     }
     if (added == 0) {
         return;
-    }
-    if (m_shuffle && m_currentIndex >= 0 && m_currentIndex + 1 < m_tracks.size() - 1) {
-        shuffleRangeAvoidingRecent(m_currentIndex + 1);
     }
     emit queueChanged();
     emit autoplayStateChanged();
@@ -285,14 +284,18 @@ void QueueManager::appendAutoplayTracks(const QList<TrackItem> &tracks)
     if (tracks.isEmpty()) {
         return;
     }
+    const int startSlice = m_tracks.size();
     if (m_autoplayStartIndex < 0) {
-        m_autoplayStartIndex = m_tracks.size();
+        m_autoplayStartIndex = startSlice;
     }
     for (const auto &t : tracks) {
         if (t.isValid()) {
             m_tracks.append(t);
             m_unshuffledTracks.append(t);
         }
+    }
+    if (m_shuffle && m_tracks.size() - startSlice > 1) {
+        std::shuffle(m_tracks.begin() + startSlice, m_tracks.end(), *QRandomGenerator::global());
     }
     emit queueChanged();
     emit autoplayStateChanged();
@@ -382,6 +385,7 @@ void QueueManager::clear()
 {
     m_tracks.clear();
     m_unshuffledTracks.clear();
+    m_previousHistory.clear();
     m_currentIndex = -1;
     m_autoplayStartIndex = -1;
     m_playlistId.clear();
@@ -396,6 +400,10 @@ void QueueManager::jumpTo(int index)
 {
     if (index < 0 || index >= m_tracks.size()) {
         return;
+    }
+    const TrackItem outgoing = currentTrack();
+    if (index != m_currentIndex && outgoing.isValid()) {
+        pushPreviousHistory(outgoing);
     }
     m_currentIndex = index;
     recordPlayedVideoId(currentTrack().videoId);
@@ -417,6 +425,7 @@ bool QueueManager::advanceNext(bool automaticEof)
     }
 
     if (m_currentIndex + 1 < m_tracks.size()) {
+        pushPreviousHistory(currentTrack());
         ++m_currentIndex;
         recordPlayedVideoId(currentTrack().videoId);
         emit currentIndexChanged();
@@ -427,11 +436,13 @@ bool QueueManager::advanceNext(bool automaticEof)
     }
 
     if (m_repeatMode == RepeatMode::All || (m_shuffle && m_tracks.size() > 1 && m_autoplayStartIndex < 0 && effectiveLoopPlaylistInShuffle())) {
+        const TrackItem justFinished = currentTrack();
+        pushPreviousHistory(justFinished);
         if (m_shuffle && m_tracks.size() > 1) {
-            const TrackItem justFinished = currentTrack();
             shuffleRangeAvoidingRecent(0);
             if (justFinished.isValid() && m_tracks.size() > 1 && m_tracks.first().videoId == justFinished.videoId) {
-                m_tracks.swapItemsAt(0, m_tracks.size() - 1);
+                const int swapIdx = QRandomGenerator::global()->bounded(1, m_tracks.size());
+                m_tracks.swapItemsAt(0, swapIdx);
             }
             emit queueChanged();
         }
@@ -463,7 +474,42 @@ bool QueueManager::stepPrevious(double currentPositionSeconds)
 
     if (m_currentIndex > 0) {
         --m_currentIndex;
-        recordPlayedVideoId(currentTrack().videoId);
+        const QString landedId = currentTrack().videoId;
+        if (!m_previousHistory.isEmpty() && m_previousHistory.last().videoId == landedId) {
+            m_previousHistory.removeLast();
+        }
+        recordPlayedVideoId(landedId);
+        emit currentIndexChanged();
+        emit autoplayStateChanged();
+        emit currentTrackChanged();
+        saveState(0.0);
+        return true;
+    }
+
+    if (!m_previousHistory.isEmpty()) {
+        TrackItem prev = m_previousHistory.takeLast();
+        int existingIdx = -1;
+        for (int i = 0; i < m_tracks.size(); ++i) {
+            if (m_tracks.at(i).videoId == prev.videoId) {
+                existingIdx = i;
+                break;
+            }
+        }
+        if (existingIdx > 0) {
+            m_tracks.move(existingIdx, 0);
+            if (m_autoplayStartIndex >= 0 && existingIdx >= m_autoplayStartIndex) {
+                ++m_autoplayStartIndex;
+            }
+            emit queueChanged();
+        } else if (existingIdx < 0) {
+            m_tracks.prepend(prev);
+            if (m_autoplayStartIndex >= 0) {
+                ++m_autoplayStartIndex;
+            }
+            emit queueChanged();
+        }
+        m_currentIndex = 0;
+        recordPlayedVideoId(prev.videoId);
         emit currentIndexChanged();
         emit autoplayStateChanged();
         emit currentTrackChanged();
@@ -495,11 +541,10 @@ void QueueManager::setShuffle(bool enabled)
     const TrackItem active = currentTrack();
     if (m_shuffle) {
         m_unshuffledTracks = m_tracks;
-        if (m_tracks.size() > 1 && m_currentIndex >= 0) {
-            TrackItem cur = m_tracks.takeAt(m_currentIndex);
-            m_tracks.prepend(std::move(cur));
-            shuffleRangeAvoidingRecent(1);
-            m_currentIndex = 0;
+        // Preserve already-played tracks (0..m_currentIndex) so Previous always works,
+        // and truly shuffle only the upcoming slice after the current track.
+        if (m_currentIndex >= 0 && m_currentIndex + 1 < m_tracks.size() - 1) {
+            shuffleRangeAvoidingRecent(m_currentIndex + 1);
         }
     } else if (!m_unshuffledTracks.isEmpty()) {
         m_tracks = m_unshuffledTracks;

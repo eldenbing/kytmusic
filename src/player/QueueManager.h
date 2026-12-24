@@ -56,7 +56,10 @@ public:
     bool hasPrevious() const;
 
     Q_INVOKABLE void playNow(const KytMusic::TrackItem &track);
-    void playTracks(const QList<TrackItem> &tracks, int startIndex = 0, const QString &playlistId = QString());
+    void playTracks(const QList<TrackItem> &tracks,
+                    int startIndex = 0,
+                    const QString &playlistId = QString(),
+                    bool preserveOrderInShuffle = false);
     void playTracksShuffled(const QList<TrackItem> &tracks, const QString &playlistId = QString());
     void playNext(const TrackItem &track);
     void enqueue(const TrackItem &track);
@@ -102,10 +105,12 @@ signals:
 
 private:
     void recordPlayedVideoId(const QString &videoId);
+    void pushPreviousHistory(const TrackItem &track);
     void shuffleRangeAvoidingRecent(int startIdx);
 
     QList<TrackItem> m_tracks;
     QList<TrackItem> m_unshuffledTracks;
+    QList<TrackItem> m_previousHistory;
     QStringList m_recentVideoIds;
     int m_currentIndex = -1;
     int m_autoplayStartIndex = -1;

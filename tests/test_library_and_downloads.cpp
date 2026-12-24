@@ -185,6 +185,15 @@ private slots:
         QCOMPARE(model.tracks().at(0).videoId, QStringLiteral("v2"));
         QCOMPARE(model.tracks().at(1).videoId, QStringLiteral("v3"));
         QCOMPARE(model.tracks().at(2).videoId, QStringLiteral("v1"));
+
+        // applyShuffledOrder visibly reorders tracks to match shuffled queue order
+        model.applyShuffledOrder({c, a, b});
+        QCOMPARE(model.sortMode(), static_cast<int>(TrackListModel::Shuffled));
+        QCOMPARE(model.tracks().at(0).videoId, QStringLiteral("v3"));
+        QCOMPARE(model.tracks().at(1).videoId, QStringLiteral("v1"));
+        QCOMPARE(model.tracks().at(2).videoId, QStringLiteral("v2"));
+        model.setSortMode(TrackListModel::DefaultOrder);
+        QCOMPARE(model.tracks().at(0).videoId, QStringLiteral("v2"));
     }
 };
 

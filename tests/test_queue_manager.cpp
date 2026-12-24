@@ -57,9 +57,18 @@ private slots:
         q.playTracks({makeTrack("v1", "1"), makeTrack("v2", "2"), makeTrack("v3", "3"), makeTrack("v4", "4")}, 2);
         QCOMPARE(q.currentTrack().videoId, QStringLiteral("v3"));
 
-        // Enabling shuffle keeps current track at index 0
+        // Enabling shuffle preserves played prefix (0..currentIndex) so Previous works
         q.setShuffle(true);
-        QCOMPARE(q.currentIndex(), 0);
+        QCOMPARE(q.currentIndex(), 2);
+        QCOMPARE(q.currentTrack().videoId, QStringLiteral("v3"));
+        QCOMPARE(q.tracks().at(0).videoId, QStringLiteral("v1"));
+        QCOMPARE(q.tracks().at(1).videoId, QStringLiteral("v2"));
+
+        // Previous steps back cleanly even right after enabling shuffle
+        QVERIFY(q.stepPrevious(1.0));
+        QCOMPARE(q.currentIndex(), 1);
+        QCOMPARE(q.currentTrack().videoId, QStringLiteral("v2"));
+        QVERIFY(q.advanceNext(false));
         QCOMPARE(q.currentTrack().videoId, QStringLiteral("v3"));
 
         // Disabling shuffle restores original order and points to active track
@@ -187,6 +196,38 @@ private slots:
         QVERIFY(!q.isAutoplayRadioActive());
         QVERIFY(q.currentTrack().videoId != lastId);
 
+        // Previous immediately after a reshuffle loop wrap goes back to the previous track
+        const QString wrappedId = q.currentTrack().videoId;
+        QVERIFY(q.stepPrevious(1.0));
+        QCOMPARE(q.currentTrack().videoId, lastId);
+        QVERIFY(q.advanceNext(false));
+        QCOMPARE(q.currentTrack().videoId, wrappedId);
+
+        // Verify playTracksShuffled truly shuffles the full order (not just shifting the start index)
+        {
+            QueueManager shufQ;
+            bool sawOrderChange = false;
+            QStringList origIds;
+            for (const auto &t : batch1) {
+                origIds.append(t.videoId);
+            }
+            for (int attempt = 0; attempt < 5; ++attempt) {
+                shufQ.playTracksShuffled(batch1, QStringLiteral("PL_SHUF"));
+                const int startOffset = origIds.indexOf(shufQ.tracks().at(0).videoId);
+                for (int i = 0; i < batch1.size(); ++i) {
+                    const QString expectedCyclic = origIds.at((startOffset + i) % batch1.size());
+                    if (shufQ.tracks().at(i).videoId != expectedCyclic) {
+                        sawOrderChange = true;
+                        break;
+                    }
+                }
+                if (sawOrderChange) {
+                    break;
+                }
+            }
+            QVERIFY(sawOrderChange);
+        }
+
         // Turning LoopPlaylistInShuffle off triggers autoplay on EOF and marks appended tracks as radio
         q.setLoopPlaylistInShuffle(false);
         q.jumpTo(q.count() - 1);
@@ -207,7 +248,8 @@ private slots:
         // updateTrackRating emits currentTrackMetadataChanged, never currentTrackChanged
         QSignalSpy trackSpy(&q, &QueueManager::currentTrackChanged);
         QSignalSpy metaSpy(&q, &QueueManager::currentTrackMetadataChanged);
-        q.updateTrackRating(QStringLiteral("rad_1"), QStringLiteral("LIKE"));
+        const QString curRadioId = q.currentTrack().videoId;
+        q.updateTrackRating(curRadioId, QStringLiteral("LIKE"));
         QCOMPARE(trackSpy.count(), 0);
         QCOMPARE(metaSpy.count(), 1);
         QCOMPARE(q.currentTrack().likeStatus, QStringLiteral("LIKE"));

@@ -23,6 +23,7 @@ public:
         ArtistAsc = 2,
         DurationAsc = 3,
         ReverseOrder = 4,
+        Shuffled = 5,
     };
     Q_ENUM(SortMode)
 
@@ -69,6 +70,7 @@ public:
     void setSortMode(int mode);
     bool isFilteredOrSorted() const { return !m_filterText.trimmed().isEmpty() || m_sortMode != DefaultOrder; }
     Q_INVOKABLE void resetFilterAndSort();
+    void applyShuffledOrder(const QList<TrackItem> &orderedTracks);
 
     const QList<TrackItem> &tracks() const { return m_tracks; }
     const QList<TrackItem> &sourceTracks() const { return m_sourceTracks; }
@@ -83,6 +85,7 @@ private:
 
     QList<TrackItem> m_sourceTracks;
     QList<TrackItem> m_tracks;
+    QStringList m_shuffledOrderIds;
     QString m_filterText;
     int m_sortMode = DefaultOrder;
 };

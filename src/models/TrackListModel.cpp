@@ -2,6 +2,8 @@
 
 #include "ytm/InnertubeParser.h"
 
+#include <QHash>
+#include <QRandomGenerator>
 #include <QUrl>
 
 #include <algorithm>
@@ -101,6 +103,7 @@ QHash<int, QByteArray> TrackListModel::roleNames() const
 void TrackListModel::setTracks(const QList<TrackItem> &tracks)
 {
     m_sourceTracks = tracks;
+    m_shuffledOrderIds.clear();
     rebuildVisibleTracks();
 }
 
@@ -149,6 +152,7 @@ void TrackListModel::clear()
     beginResetModel();
     m_sourceTracks.clear();
     m_tracks.clear();
+    m_shuffledOrderIds.clear();
     endResetModel();
     emit countChanged();
 }
@@ -229,20 +233,50 @@ void TrackListModel::setFilterText(const QString &text)
 
 void TrackListModel::setSortMode(int mode)
 {
-    const int clamped = qBound(static_cast<int>(DefaultOrder), mode, static_cast<int>(ReverseOrder));
+    const int clamped = qBound(static_cast<int>(DefaultOrder), mode, static_cast<int>(Shuffled));
+    if (clamped == Shuffled) {
+        m_sortMode = Shuffled;
+        m_shuffledOrderIds.clear();
+        m_shuffledOrderIds.reserve(m_sourceTracks.size());
+        for (const auto &t : std::as_const(m_sourceTracks)) {
+            if (!t.videoId.isEmpty()) {
+                m_shuffledOrderIds.append(t.videoId);
+            }
+        }
+        std::shuffle(m_shuffledOrderIds.begin(), m_shuffledOrderIds.end(), *QRandomGenerator::global());
+        emit filterSortChanged();
+        rebuildVisibleTracks();
+        return;
+    }
     if (m_sortMode == clamped) {
         return;
     }
     m_sortMode = clamped;
+    m_shuffledOrderIds.clear();
+    emit filterSortChanged();
+    rebuildVisibleTracks();
+}
+
+void TrackListModel::applyShuffledOrder(const QList<TrackItem> &orderedTracks)
+{
+    m_shuffledOrderIds.clear();
+    m_shuffledOrderIds.reserve(orderedTracks.size());
+    for (const auto &t : orderedTracks) {
+        if (!t.videoId.isEmpty()) {
+            m_shuffledOrderIds.append(t.videoId);
+        }
+    }
+    m_sortMode = Shuffled;
     emit filterSortChanged();
     rebuildVisibleTracks();
 }
 
 void TrackListModel::resetFilterAndSort()
 {
-    const bool changed = !m_filterText.isEmpty() || m_sortMode != DefaultOrder;
+    const bool changed = !m_filterText.isEmpty() || m_sortMode != DefaultOrder || !m_shuffledOrderIds.isEmpty();
     m_filterText.clear();
     m_sortMode = DefaultOrder;
+    m_shuffledOrderIds.clear();
     if (changed) {
         emit filterSortChanged();
         rebuildVisibleTracks();
@@ -284,6 +318,21 @@ void TrackListModel::rebuildVisibleTracks()
         break;
     case ReverseOrder:
         std::reverse(filtered.begin(), filtered.end());
+        break;
+    case Shuffled:
+        if (!m_shuffledOrderIds.isEmpty()) {
+            QHash<QString, int> rank;
+            rank.reserve(m_shuffledOrderIds.size());
+            for (int i = 0; i < m_shuffledOrderIds.size(); ++i) {
+                if (!rank.contains(m_shuffledOrderIds.at(i))) {
+                    rank.insert(m_shuffledOrderIds.at(i), i);
+                }
+            }
+            const int fallback = m_shuffledOrderIds.size();
+            std::stable_sort(filtered.begin(), filtered.end(), [&rank, fallback](const TrackItem &a, const TrackItem &b) {
+                return rank.value(a.videoId, fallback) < rank.value(b.videoId, fallback);
+            });
+        }
         break;
     case DefaultOrder:
     default:
