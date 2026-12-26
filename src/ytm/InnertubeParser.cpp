@@ -2310,7 +2310,7 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
         }
     }
 
-    if (!detail.isAlbum && !detail.isPlaylist) {
+    if (!detail.isAlbum && !detail.isPlaylist && !isLikedPlaylist) {
         deduplicateTracksPreferExplicit(detail.tracks);
     }
     if (!detail.isExplicit) {

@@ -13,6 +13,7 @@ class TrackListModel : public QAbstractListModel
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
     Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterSortChanged)
+    Q_PROPERTY(bool hideVideos READ hideVideos WRITE setHideVideos NOTIFY filterSortChanged)
     Q_PROPERTY(int sortMode READ sortMode WRITE setSortMode NOTIFY filterSortChanged)
     Q_PROPERTY(bool isFilteredOrSorted READ isFilteredOrSorted NOTIFY filterSortChanged)
 
@@ -66,9 +67,11 @@ public:
     int totalCount() const { return m_sourceTracks.size(); }
     QString filterText() const { return m_filterText; }
     void setFilterText(const QString &text);
+    bool hideVideos() const { return m_hideVideos; }
+    void setHideVideos(bool hide);
     int sortMode() const { return m_sortMode; }
     void setSortMode(int mode);
-    bool isFilteredOrSorted() const { return !m_filterText.trimmed().isEmpty() || m_sortMode != DefaultOrder; }
+    bool isFilteredOrSorted() const { return !m_filterText.trimmed().isEmpty() || m_hideVideos || m_sortMode != DefaultOrder; }
     Q_INVOKABLE void resetFilterAndSort();
     void applyShuffledOrder(const QList<TrackItem> &orderedTracks);
 
@@ -87,6 +90,7 @@ private:
     QList<TrackItem> m_tracks;
     QStringList m_shuffledOrderIds;
     QString m_filterText;
+    bool m_hideVideos = false;
     int m_sortMode = DefaultOrder;
 };
 

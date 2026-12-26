@@ -89,6 +89,8 @@ public:
     Q_INVOKABLE void togglePlayPause();
     Q_INVOKABLE void toggleLikeCurrent();
     Q_INVOKABLE void setTrackRating(const QString &videoId, const QString &rating);
+    void setTrackRatingWithOriginal(const QString &videoId, const QString &rating, const QString &originalVideoId);
+    QString originalVideoIdFor(const QString &videoId) const;
     Q_INVOKABLE void searchLyricsManually(const QString &title, const QString &artist);
     Q_INVOKABLE void fetchLyricsAlternatives();
     Q_INVOKABLE void selectLyricsCandidate(int index);
@@ -107,6 +109,7 @@ public:
     static std::optional<TrackItem> findBestOfficialAudioMatch(const TrackItem &original,
                                                                const QList<TrackItem> &candidates,
                                                                bool preferExplicit = true);
+    static TrackItem mergeTrackMetadata(const TrackItem &original, const TrackItem &replacement);
     static bool isPrivateOrUploadedTrack(const TrackItem &track);
 
 signals:
@@ -121,6 +124,11 @@ signals:
     void trackStartedNotification(const KytMusic::TrackItem &track, const QString &artPath);
     void relatedBrowseIdChanged(const QString &browseId);
     void trackRatingUpdated(const QString &videoId, const QString &rating);
+    void trackRatingSucceeded(const QString &videoId, const QString &originalVideoId, const QString &rating);
+    void trackRatingFailed(const QString &videoId,
+                           const QString &originalVideoId,
+                           const QString &previousRating,
+                           const QString &error);
     void trackVersionResolved(const QString &originalVideoId, const KytMusic::TrackItem &upgraded);
     void listeningStatsUpdated();
     void trackNowPlayingForScrobble(const KytMusic::TrackItem &track);
@@ -200,6 +208,7 @@ private:
 
     QHash<QString, TrackItem> m_autoExplicitCache;
     QHash<QString, TrackItem> m_manualVersionOverrides;
+    QHash<QString, QString> m_upgradedToOriginalId;
     QSet<QString> m_userChosenVideoIds;
     QSet<QString> m_noExplicitFoundCache;
 

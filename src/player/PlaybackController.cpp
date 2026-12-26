@@ -17,42 +17,11 @@
 #include <QPointer>
 
 #include <algorithm>
+#include <memory>
 
 namespace KytMusic {
 
 namespace {
-
-TrackItem mergeTrackMetadata(const TrackItem &original, const TrackItem &replacement)
-{
-    TrackItem merged = replacement;
-    if (merged.setVideoId.isEmpty()) {
-        merged.setVideoId = original.setVideoId;
-    }
-    if (merged.playlistId.isEmpty()) {
-        merged.playlistId = original.playlistId;
-    }
-    if (merged.likeStatus == QStringLiteral("INDIFFERENT")
-        && original.likeStatus != QStringLiteral("INDIFFERENT")) {
-        merged.likeStatus = original.likeStatus;
-    }
-    if (merged.thumbnailUrl.isEmpty()
-        || (InnertubeParser::isVideoThumbnailUrl(merged.thumbnailUrl)
-            && !original.thumbnailUrl.isEmpty()
-            && !InnertubeParser::isVideoThumbnailUrl(original.thumbnailUrl))) {
-        merged.thumbnailUrl = original.thumbnailUrl;
-    }
-    if (merged.album.title.isEmpty()) {
-        merged.album = original.album;
-    }
-    if (merged.artists.isEmpty()) {
-        merged.artists = original.artists;
-    }
-    if (merged.durationSeconds <= 0 && original.durationSeconds > 0) {
-        merged.durationSeconds = original.durationSeconds;
-        merged.durationText = original.durationText;
-    }
-    return merged;
-}
 
 void mergeCreditsFallback(CreditsData &credits, const TrackItem &track, const CreditsData &streamCredits)
 {
@@ -333,6 +302,67 @@ void PlaybackController::previous()
     m_queue->stepPrevious(m_mpv->position());
 }
 
+TrackItem PlaybackController::mergeTrackMetadata(const TrackItem &original, const TrackItem &replacement)
+{
+    TrackItem merged = replacement;
+    const QString rootOrigId = !original.originalVideoId.isEmpty() ? original.originalVideoId : original.videoId;
+    if (!rootOrigId.isEmpty() && rootOrigId != merged.videoId) {
+        merged.originalVideoId = rootOrigId;
+    } else {
+        merged.originalVideoId.clear();
+    }
+    if (merged.setVideoId.isEmpty()) {
+        merged.setVideoId = original.setVideoId;
+    }
+    if (merged.playlistId.isEmpty()) {
+        merged.playlistId = original.playlistId;
+    }
+    if (merged.likeStatus == QStringLiteral("INDIFFERENT")
+        && original.likeStatus != QStringLiteral("INDIFFERENT")) {
+        merged.likeStatus = original.likeStatus;
+    }
+    if (merged.thumbnailUrl.isEmpty()
+        || (InnertubeParser::isVideoThumbnailUrl(merged.thumbnailUrl)
+            && !original.thumbnailUrl.isEmpty()
+            && !InnertubeParser::isVideoThumbnailUrl(original.thumbnailUrl))) {
+        merged.thumbnailUrl = original.thumbnailUrl;
+    }
+    if (merged.album.title.isEmpty()) {
+        merged.album = original.album;
+    }
+    if (merged.artists.isEmpty()) {
+        merged.artists = original.artists;
+    }
+    if (merged.durationSeconds <= 0 && original.durationSeconds > 0) {
+        merged.durationSeconds = original.durationSeconds;
+        merged.durationText = original.durationText;
+    }
+    return merged;
+}
+
+QString PlaybackController::originalVideoIdFor(const QString &videoId) const
+{
+    if (videoId.isEmpty()) {
+        return QString();
+    }
+    const auto it = m_upgradedToOriginalId.constFind(videoId);
+    if (it != m_upgradedToOriginalId.cend() && !it.value().isEmpty() && it.value() != videoId) {
+        return it.value();
+    }
+    const TrackItem cur = currentTrack();
+    if (cur.videoId == videoId && !cur.originalVideoId.isEmpty() && cur.originalVideoId != videoId) {
+        return cur.originalVideoId;
+    }
+    if (m_queue) {
+        for (const TrackItem &t : m_queue->tracks()) {
+            if (t.videoId == videoId && !t.originalVideoId.isEmpty() && t.originalVideoId != videoId) {
+                return t.originalVideoId;
+            }
+        }
+    }
+    return QString();
+}
+
 void PlaybackController::toggleLikeCurrent()
 {
     const TrackItem t = currentTrack();
@@ -340,22 +370,104 @@ void PlaybackController::toggleLikeCurrent()
         return;
     }
     const QString nextRating = (t.likeStatus == QStringLiteral("LIKE")) ? QStringLiteral("INDIFFERENT") : QStringLiteral("LIKE");
-    setTrackRating(t.videoId, nextRating);
+    setTrackRatingWithOriginal(t.videoId, nextRating, t.originalVideoId);
 }
 
 void PlaybackController::setTrackRating(const QString &videoId, const QString &rating)
 {
+    setTrackRatingWithOriginal(videoId, rating, QString());
+}
+
+void PlaybackController::setTrackRatingWithOriginal(const QString &videoId,
+                                                    const QString &rating,
+                                                    const QString &originalVideoId)
+{
     if (videoId.isEmpty()) {
         return;
     }
-    m_queue->updateTrackRating(videoId, rating);
-    emit trackRatingUpdated(videoId, rating);
-    m_ytm->rateTrack(videoId, rating, [this](bool ok, const QString &, const QString &err) {
-        if (!ok && !err.isEmpty()) {
-            m_errorMessage = err;
-            emit errorChanged();
+    QString origId = (!originalVideoId.isEmpty() && originalVideoId != videoId)
+                         ? originalVideoId
+                         : originalVideoIdFor(videoId);
+    if (origId == videoId) {
+        origId.clear();
+    }
+
+    QString previousRating = (rating == QStringLiteral("INDIFFERENT"))
+                                 ? QStringLiteral("LIKE")
+                                 : QStringLiteral("INDIFFERENT");
+    bool foundPrev = false;
+    const TrackItem cur = currentTrack();
+    if (cur.videoId == videoId || (!origId.isEmpty() && cur.videoId == origId)) {
+        if (!cur.likeStatus.isEmpty()) {
+            previousRating = cur.likeStatus;
+            foundPrev = true;
         }
-    });
+    }
+    if (!foundPrev && m_queue) {
+        for (const TrackItem &t : m_queue->tracks()) {
+            if (t.videoId == videoId || (!origId.isEmpty() && t.videoId == origId)) {
+                if (!t.likeStatus.isEmpty()) {
+                    previousRating = t.likeStatus;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (m_queue) {
+        m_queue->updateTrackRating(videoId, rating);
+        if (!origId.isEmpty()) {
+            m_queue->updateTrackRating(origId, rating);
+        }
+    }
+    emit trackRatingUpdated(videoId, rating);
+    if (!origId.isEmpty()) {
+        emit trackRatingUpdated(origId, rating);
+    }
+
+    if (!m_ytm) {
+        return;
+    }
+
+    QStringList targetIds{videoId};
+    if (rating == QStringLiteral("INDIFFERENT") && !origId.isEmpty()) {
+        targetIds.append(origId);
+    }
+
+    struct RateBatchState {
+        int remaining = 0;
+        QString firstError;
+    };
+    auto batch = std::make_shared<RateBatchState>();
+    batch->remaining = targetIds.size();
+
+    QPointer<PlaybackController> self(this);
+    for (const QString &targetId : std::as_const(targetIds)) {
+        m_ytm->rateTrack(targetId, rating, [self, batch, videoId, origId, rating, previousRating](bool ok, const QString &, const QString &err) {
+            if (!self) {
+                return;
+            }
+            if (!ok && batch->firstError.isEmpty()) {
+                batch->firstError = err.isEmpty() ? QStringLiteral("Failed to update rating on YouTube Music.") : err;
+            }
+            if (--batch->remaining > 0) {
+                return;
+            }
+            if (!batch->firstError.isEmpty()) {
+                self->m_errorMessage = batch->firstError;
+                emit self->errorChanged();
+                if (self->m_queue) {
+                    self->m_queue->updateTrackRating(videoId, previousRating);
+                    if (!origId.isEmpty()) {
+                        self->m_queue->updateTrackRating(origId, previousRating);
+                    }
+                }
+                emit self->trackRatingFailed(videoId, origId, previousRating, batch->firstError);
+            } else {
+                emit self->trackRatingSucceeded(videoId, origId, rating);
+            }
+        });
+    }
 }
 
 void PlaybackController::togglePlayPause()
@@ -1118,6 +1230,9 @@ TrackItem PlaybackController::applyCachedOverrideIfAny(const TrackItem &track)
 
     if (m_manualVersionOverrides.contains(track.videoId)) {
         TrackItem merged = mergeTrackMetadata(track, m_manualVersionOverrides.value(track.videoId));
+        if (!merged.originalVideoId.isEmpty() && merged.originalVideoId != merged.videoId) {
+            m_upgradedToOriginalId.insert(merged.videoId, merged.originalVideoId);
+        }
         m_userChosenVideoIds.insert(merged.videoId);
         return merged;
     }
@@ -1131,6 +1246,9 @@ TrackItem PlaybackController::applyCachedOverrideIfAny(const TrackItem &track)
         if (const auto dbItem = m_db->trackVersionOverride(track.videoId, &isManual)) {
             if (isManual || (needsAutoUpgrade && (!track.isExplicit || dbItem->isExplicit))) {
                 TrackItem merged = mergeTrackMetadata(track, *dbItem);
+                if (!merged.originalVideoId.isEmpty() && merged.originalVideoId != merged.videoId) {
+                    m_upgradedToOriginalId.insert(merged.videoId, merged.originalVideoId);
+                }
                 if (isManual) {
                     m_userChosenVideoIds.insert(merged.videoId);
                 }
@@ -1142,7 +1260,11 @@ TrackItem PlaybackController::applyCachedOverrideIfAny(const TrackItem &track)
     if (needsAutoUpgrade && m_autoExplicitCache.contains(track.videoId)) {
         const auto &cached = m_autoExplicitCache.value(track.videoId);
         if (!track.isExplicit || cached.isExplicit) {
-            return mergeTrackMetadata(track, cached);
+            TrackItem merged = mergeTrackMetadata(track, cached);
+            if (!merged.originalVideoId.isEmpty() && merged.originalVideoId != merged.videoId) {
+                m_upgradedToOriginalId.insert(merged.videoId, merged.originalVideoId);
+            }
+            return merged;
         }
     }
 
@@ -1183,6 +1305,9 @@ void PlaybackController::tryResolveExplicitAudioInBackground(const TrackItem &tr
                                    }
 
                                    const TrackItem upgraded = mergeTrackMetadata(track, *match);
+                                   if (!upgraded.originalVideoId.isEmpty() && upgraded.originalVideoId != upgraded.videoId) {
+                                       m_upgradedToOriginalId.insert(upgraded.videoId, upgraded.originalVideoId);
+                                   }
                                    m_autoExplicitCache.insert(origId, upgraded);
                                    if (!isAnonymous() && m_db) {
                                        m_db->saveTrackVersionOverride(origId, upgraded, false);
@@ -1214,6 +1339,9 @@ void PlaybackController::applyManualVersionSelection(const TrackItem &sourceTrac
 
     m_userChosenVideoIds.insert(chosenTrack.videoId);
     const TrackItem merged = mergeTrackMetadata(sourceTrack, chosenTrack);
+    if (!merged.originalVideoId.isEmpty() && merged.originalVideoId != merged.videoId) {
+        m_upgradedToOriginalId.insert(merged.videoId, merged.originalVideoId);
+    }
     if (!sourceTrack.videoId.isEmpty()) {
         m_manualVersionOverrides.insert(sourceTrack.videoId, merged);
         if (rememberOverride && !isAnonymous() && m_db) {
@@ -1224,6 +1352,9 @@ void PlaybackController::applyManualVersionSelection(const TrackItem &sourceTrac
     const TrackItem cur = currentTrack();
     if (cur.isValid() && !sourceTrack.videoId.isEmpty() && cur.videoId == sourceTrack.videoId) {
         const TrackItem activeMerged = mergeTrackMetadata(cur, merged);
+        if (!activeMerged.originalVideoId.isEmpty() && activeMerged.originalVideoId != activeMerged.videoId) {
+            m_upgradedToOriginalId.insert(activeMerged.videoId, activeMerged.originalVideoId);
+        }
         m_userChosenVideoIds.insert(activeMerged.videoId);
         m_currentResolveTier = 0;
         m_pendingStartPosition = 0.0;
@@ -1253,6 +1384,7 @@ void PlaybackController::clearVersionCaches()
 {
     m_autoExplicitCache.clear();
     m_noExplicitFoundCache.clear();
+    m_upgradedToOriginalId.clear();
     m_creditsCache.clear();
     m_streamCreditsCache.clear();
     if (m_db) {

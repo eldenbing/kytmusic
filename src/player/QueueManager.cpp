@@ -619,21 +619,27 @@ void QueueManager::cancelSleepTimer()
 
 void QueueManager::updateTrackRating(const QString &videoId, const QString &rating)
 {
+    if (videoId.isEmpty()) {
+        return;
+    }
+    auto matchesId = [&videoId](const TrackItem &t) {
+        return t.videoId == videoId || (!t.originalVideoId.isEmpty() && t.originalVideoId == videoId);
+    };
     bool changed = false;
     for (auto &t : m_tracks) {
-        if (t.videoId == videoId) {
+        if (matchesId(t)) {
             t.likeStatus = rating;
             changed = true;
         }
     }
     for (auto &t : m_unshuffledTracks) {
-        if (t.videoId == videoId) {
+        if (matchesId(t)) {
             t.likeStatus = rating;
         }
     }
     if (changed) {
         emit queueChanged();
-        if (currentTrack().videoId == videoId) {
+        if (matchesId(currentTrack())) {
             emit currentTrackMetadataChanged();
         }
         saveState();

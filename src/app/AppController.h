@@ -338,7 +338,8 @@ private:
     void rebuildLibraryAlbums();
     void rebuildTriageTracksVariant();
     void fetchNextLikedTriagePage(quint64 gen, int remainingPages);
-    void applyNextLikedTriageRemoval(QStringList remainingIds, int removedCount, int failedCount);
+    QString resolveOriginalVideoId(const QString &videoId) const;
+    void applyNextLikedTriageRemoval(QStringList remainingIds, int removedCount, int failedCount, QString lastError);
     void ingestRemoteAlbumsFromShelves(const QList<HomeShelf> &shelves, bool clearExisting);
     void rebuildPickerPlaylistsForCurrentTrack();
     void registerKnownSavedTracks(const QList<TrackItem> &tracks);

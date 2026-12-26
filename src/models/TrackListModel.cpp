@@ -231,6 +231,16 @@ void TrackListModel::setFilterText(const QString &text)
     rebuildVisibleTracks();
 }
 
+void TrackListModel::setHideVideos(bool hide)
+{
+    if (m_hideVideos == hide) {
+        return;
+    }
+    m_hideVideos = hide;
+    emit filterSortChanged();
+    rebuildVisibleTracks();
+}
+
 void TrackListModel::setSortMode(int mode)
 {
     const int clamped = qBound(static_cast<int>(DefaultOrder), mode, static_cast<int>(Shuffled));
@@ -273,8 +283,9 @@ void TrackListModel::applyShuffledOrder(const QList<TrackItem> &orderedTracks)
 
 void TrackListModel::resetFilterAndSort()
 {
-    const bool changed = !m_filterText.isEmpty() || m_sortMode != DefaultOrder || !m_shuffledOrderIds.isEmpty();
+    const bool changed = !m_filterText.isEmpty() || m_hideVideos || m_sortMode != DefaultOrder || !m_shuffledOrderIds.isEmpty();
     m_filterText.clear();
+    m_hideVideos = false;
     m_sortMode = DefaultOrder;
     m_shuffledOrderIds.clear();
     if (changed) {
@@ -287,16 +298,21 @@ void TrackListModel::rebuildVisibleTracks()
 {
     QList<TrackItem> filtered;
     const QString needle = m_filterText.trimmed().toLower();
-    if (needle.isEmpty()) {
+    if (needle.isEmpty() && !m_hideVideos) {
         filtered = m_sourceTracks;
     } else {
         filtered.reserve(m_sourceTracks.size());
         for (const auto &t : std::as_const(m_sourceTracks)) {
-            if (t.title.toLower().contains(needle)
-                || t.artistDisplay().toLower().contains(needle)
-                || t.album.title.toLower().contains(needle)) {
-                filtered.append(t);
+            if (m_hideVideos && t.isVideo) {
+                continue;
             }
+            if (!needle.isEmpty()
+                && !t.title.toLower().contains(needle)
+                && !t.artistDisplay().toLower().contains(needle)
+                && !t.album.title.toLower().contains(needle)) {
+                continue;
+            }
+            filtered.append(t);
         }
     }
 
@@ -389,9 +405,6 @@ void TrackListModel::updateTrackArtwork(const QString &videoId, const TrackItem 
         if (m_sourceTracks.at(i).album.title.isEmpty() && !upgraded.album.title.isEmpty()) {
             m_sourceTracks[i].album = upgraded.album;
         }
-        if (m_sourceTracks.at(i).isVideo && !upgraded.isVideo) {
-            m_sourceTracks[i].isVideo = false;
-        }
         if (!m_sourceTracks.at(i).isExplicit && upgraded.isExplicit) {
             m_sourceTracks[i].isExplicit = true;
         }
@@ -416,10 +429,6 @@ void TrackListModel::updateTrackArtwork(const QString &videoId, const TrackItem 
         }
         if (m_tracks.at(i).album.title.isEmpty() && !upgraded.album.title.isEmpty()) {
             m_tracks[i].album = upgraded.album;
-            changed = true;
-        }
-        if (m_tracks.at(i).isVideo && !upgraded.isVideo) {
-            m_tracks[i].isVideo = false;
             changed = true;
         }
         if (!m_tracks.at(i).isExplicit && upgraded.isExplicit) {

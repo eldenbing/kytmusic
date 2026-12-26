@@ -29,6 +29,7 @@ struct AlbumRef {
 
 struct TrackItem {
     QString videoId;
+    QString originalVideoId;
     QString title;
     QList<ArtistRef> artists;
     AlbumRef album;

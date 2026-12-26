@@ -1,6 +1,8 @@
 #include "cache/CacheDatabase.h"
 #include "models/TrackListModel.h"
+#include "player/PlaybackController.h"
 #include "ytm/DiscoveryHelper.h"
+#include "ytm/YtmTypes.h"
 
 #include <QTemporaryDir>
 #include <QtTest>
@@ -194,6 +196,82 @@ private slots:
         QCOMPARE(model.tracks().at(2).videoId, QStringLiteral("v2"));
         model.setSortMode(TrackListModel::DefaultOrder);
         QCOMPARE(model.tracks().at(0).videoId, QStringLiteral("v2"));
+    }
+
+    void testOriginalVideoIdPreservationAndHideVideosFilter()
+    {
+        TrackItem orig;
+        orig.videoId = QStringLiteral("orig_vid_1");
+        orig.title = QStringLiteral("Demo Song");
+        orig.artists = {ArtistRef{QStringLiteral("Artist"), QString()}};
+        orig.isVideo = true;
+        orig.likeStatus = QStringLiteral("LIKE");
+
+        TrackItem upgraded;
+        upgraded.videoId = QStringLiteral("exp_vid_2");
+        upgraded.title = QStringLiteral("Demo Song");
+        upgraded.artists = {ArtistRef{QStringLiteral("Artist"), QString()}};
+        upgraded.isExplicit = true;
+        upgraded.isVideo = false;
+
+        const TrackItem merged1 = PlaybackController::mergeTrackMetadata(orig, upgraded);
+        QCOMPARE(merged1.videoId, QStringLiteral("exp_vid_2"));
+        QCOMPARE(merged1.originalVideoId, QStringLiteral("orig_vid_1"));
+        QCOMPARE(merged1.likeStatus, QStringLiteral("LIKE"));
+
+        // Chained upgrade keeps root originalVideoId
+        TrackItem upgraded2 = upgraded;
+        upgraded2.videoId = QStringLiteral("exp_vid_3");
+        const TrackItem merged2 = PlaybackController::mergeTrackMetadata(merged1, upgraded2);
+        QCOMPARE(merged2.videoId, QStringLiteral("exp_vid_3"));
+        QCOMPARE(merged2.originalVideoId, QStringLiteral("orig_vid_1"));
+
+        // Reverting to original ID clears originalVideoId
+        const TrackItem reverted = PlaybackController::mergeTrackMetadata(merged2, orig);
+        QCOMPARE(reverted.videoId, QStringLiteral("orig_vid_1"));
+        QVERIFY(reverted.originalVideoId.isEmpty());
+
+        // JSON and QVariantMap round-trip
+        const TrackItem fromJson = TrackItem::fromJson(merged1.toJson());
+        QCOMPARE(fromJson.originalVideoId, QStringLiteral("orig_vid_1"));
+        const QVariantMap vm = merged1.toVariantMap();
+        QCOMPARE(vm.value(QStringLiteral("originalVideoId")).toString(), QStringLiteral("orig_vid_1"));
+
+        // TrackListModel hideVideos filter
+        TrackItem song;
+        song.videoId = QStringLiteral("song_1");
+        song.title = QStringLiteral("Alpha Song");
+        song.artists = {ArtistRef{QStringLiteral("Artist A"), QString()}};
+        song.isVideo = false;
+
+        TrackItem video;
+        video.videoId = QStringLiteral("vid_1");
+        video.title = QStringLiteral("Alpha Video");
+        video.artists = {ArtistRef{QStringLiteral("Artist B"), QString()}};
+        video.isVideo = true;
+
+        TrackListModel model;
+        model.setTracks({song, video});
+        QCOMPARE(model.rowCount(), 2);
+        QVERIFY(!model.isFilteredOrSorted());
+
+        model.setHideVideos(true);
+        QVERIFY(model.hideVideos());
+        QVERIFY(model.isFilteredOrSorted());
+        QCOMPARE(model.rowCount(), 1);
+        QCOMPARE(model.tracks().first().videoId, QStringLiteral("song_1"));
+
+        // Composes with text filter
+        model.setFilterText(QStringLiteral("Video"));
+        QCOMPARE(model.rowCount(), 0);
+        model.setFilterText(QStringLiteral("Alpha"));
+        QCOMPARE(model.rowCount(), 1);
+
+        // Reset restores everything
+        model.resetFilterAndSort();
+        QVERIFY(!model.hideVideos());
+        QVERIFY(!model.isFilteredOrSorted());
+        QCOMPARE(model.rowCount(), 2);
     }
 };
 

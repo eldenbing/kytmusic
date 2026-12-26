@@ -125,10 +125,69 @@ AppController::AppController(AuthManager *auth,
         m_libraryTracksModel->updateLikeStatus(videoId, rating);
         m_detailTracksModel->updateLikeStatus(videoId, rating);
         m_discoverHistoryModel->updateLikeStatus(videoId, rating);
-        if (rating == QLatin1String("LIKE") && !videoId.isEmpty()) {
-            m_knownSavedVideoIds.insert(videoId);
-        }
     });
+    connect(m_playback, &PlaybackController::trackRatingSucceeded, this,
+            [this](const QString &videoId, const QString &originalVideoId, const QString &rating) {
+                QStringList ids;
+                if (!videoId.isEmpty()) {
+                    ids.append(videoId);
+                }
+                if (!originalVideoId.isEmpty() && originalVideoId != videoId) {
+                    ids.append(originalVideoId);
+                }
+                if (rating == QLatin1String("LIKE")) {
+                    for (const QString &id : std::as_const(ids)) {
+                        m_recentlyUnlikedVideoIds.remove(id);
+                        m_knownSavedVideoIds.insert(id);
+                    }
+                } else if (rating == QLatin1String("INDIFFERENT")) {
+                    bool triageChanged = false;
+                    for (const QString &id : std::as_const(ids)) {
+                        m_recentlyUnlikedVideoIds.insert(id);
+                        m_knownSavedVideoIds.remove(id);
+                        for (int i = m_cachedLikedTracks.size() - 1; i >= 0; --i) {
+                            const auto &ct = m_cachedLikedTracks.at(i);
+                            if (ct.videoId == id || ct.originalVideoId == id) {
+                                m_cachedLikedTracks.removeAt(i);
+                            }
+                        }
+                        for (int i = m_triageTrackItems.size() - 1; i >= 0; --i) {
+                            const auto &tt = m_triageTrackItems.at(i);
+                            if (tt.videoId == id || tt.originalVideoId == id) {
+                                m_triageTrackItems.removeAt(i);
+                                triageChanged = true;
+                            }
+                        }
+                        if (m_activeLibraryTab == 0) {
+                            m_libraryTracksModel->removeBySetOrVideoId(QString(), id);
+                        }
+                    }
+                    if (triageChanged) {
+                        rebuildTriageTracksVariant();
+                    }
+                }
+            });
+    connect(m_playback, &PlaybackController::trackRatingFailed, this,
+            [this](const QString &videoId, const QString &originalVideoId, const QString &previousRating, const QString &error) {
+                QStringList ids;
+                if (!videoId.isEmpty()) {
+                    ids.append(videoId);
+                }
+                if (!originalVideoId.isEmpty() && originalVideoId != videoId) {
+                    ids.append(originalVideoId);
+                }
+                for (const QString &id : std::as_const(ids)) {
+                    m_recentlyUnlikedVideoIds.remove(id);
+                    m_searchTracksModel->updateLikeStatus(id, previousRating);
+                    m_searchVideosModel->updateLikeStatus(id, previousRating);
+                    m_libraryTracksModel->updateLikeStatus(id, previousRating);
+                    m_detailTracksModel->updateLikeStatus(id, previousRating);
+                    m_discoverHistoryModel->updateLikeStatus(id, previousRating);
+                }
+                emit statusToastRequested(
+                    QStringLiteral("Failed to update rating: %1")
+                        .arg(error.isEmpty() ? QStringLiteral("Unknown error") : error));
+            });
     connect(m_playback, &PlaybackController::trackVersionResolved, this,
             [this](const QString &originalVideoId, const TrackItem &upgraded) {
                 if (!originalVideoId.isEmpty() && !upgraded.thumbnailUrl.isEmpty()
@@ -1004,6 +1063,7 @@ TrackItem AppController::trackFromMap(const QVariantMap &map)
 {
     TrackItem t;
     t.videoId = map.value(QStringLiteral("videoId")).toString();
+    t.originalVideoId = map.value(QStringLiteral("originalVideoId")).toString();
     t.title = map.value(QStringLiteral("title")).toString();
     t.durationSeconds = map.value(QStringLiteral("durationSeconds")).toInt();
     t.durationText = map.value(QStringLiteral("durationText")).toString();
@@ -1352,34 +1412,54 @@ void AppController::selectTrackVersion(const QVariantMap &sourceTrackMap,
                                        chosen.isVideo ? QStringLiteral("Video") : QStringLiteral("Audio")));
 }
 
-void AppController::rateTrack(const QString &videoId, const QString &rating)
+QString AppController::resolveOriginalVideoId(const QString &videoId) const
 {
-    m_playback->setTrackRating(videoId, rating);
-    m_searchTracksModel->updateLikeStatus(videoId, rating);
-    m_searchVideosModel->updateLikeStatus(videoId, rating);
-    m_libraryTracksModel->updateLikeStatus(videoId, rating);
-    m_detailTracksModel->updateLikeStatus(videoId, rating);
-    m_discoverHistoryModel->updateLikeStatus(videoId, rating);
-    if (rating == QLatin1String("LIKE") && !videoId.isEmpty()) {
-        m_recentlyUnlikedVideoIds.remove(videoId);
-        m_knownSavedVideoIds.insert(videoId);
-    } else if (rating == QLatin1String("INDIFFERENT") && !videoId.isEmpty()) {
-        m_recentlyUnlikedVideoIds.insert(videoId);
-        m_knownSavedVideoIds.remove(videoId);
-        for (int i = m_cachedLikedTracks.size() - 1; i >= 0; --i) {
-            if (m_cachedLikedTracks.at(i).videoId == videoId) {
-                m_cachedLikedTracks.removeAt(i);
-            }
-        }
-        for (int i = m_triageTrackItems.size() - 1; i >= 0; --i) {
-            if (m_triageTrackItems.at(i).videoId == videoId) {
-                m_triageTrackItems.removeAt(i);
-            }
-        }
-        if (m_activeLibraryTab == 0) {
-            m_libraryTracksModel->removeBySetOrVideoId(QString(), videoId);
+    if (videoId.isEmpty()) {
+        return QString();
+    }
+    if (m_playback) {
+        const QString fromPlayback = m_playback->originalVideoIdFor(videoId);
+        if (!fromPlayback.isEmpty() && fromPlayback != videoId) {
+            return fromPlayback;
         }
     }
+    for (auto it = m_resolvedTrackOverrides.cbegin(); it != m_resolvedTrackOverrides.cend(); ++it) {
+        if (it.value().videoId == videoId && !it.key().isEmpty() && it.key() != videoId) {
+            return it.key();
+        }
+    }
+    auto findInList = [&videoId](const QList<TrackItem> &list) -> QString {
+        for (const TrackItem &t : list) {
+            if (t.videoId == videoId && !t.originalVideoId.isEmpty() && t.originalVideoId != videoId) {
+                return t.originalVideoId;
+            }
+        }
+        return QString();
+    };
+    QString found = findInList(m_cachedLikedTracks);
+    if (!found.isEmpty()) {
+        return found;
+    }
+    found = findInList(m_triageTrackItems);
+    if (!found.isEmpty()) {
+        return found;
+    }
+    if (m_libraryTracksModel) {
+        found = findInList(m_libraryTracksModel->sourceTracks());
+        if (!found.isEmpty()) {
+            return found;
+        }
+    }
+    return QString();
+}
+
+void AppController::rateTrack(const QString &videoId, const QString &rating)
+{
+    if (videoId.isEmpty() || !m_playback) {
+        return;
+    }
+    const QString origId = resolveOriginalVideoId(videoId);
+    m_playback->setTrackRatingWithOriginal(videoId, rating, origId);
 }
 
 void AppController::copyTrackLink(const QString &videoId)
@@ -1690,9 +1770,6 @@ void AppController::applyCachedArtworkOverrides(QList<TrackItem> &tracks) const
         }
         if (t.album.title.isEmpty() && !cached->album.title.isEmpty()) {
             t.album = cached->album;
-        }
-        if (t.isVideo && !cached->isVideo) {
-            t.isVideo = false;
         }
         if (!t.isExplicit && cached->isExplicit) {
             t.isExplicit = true;
@@ -3166,17 +3243,30 @@ void AppController::applyLikedTriageRemovals(const QStringList &videoIds)
     m_triageApplyDone = 0;
     m_triageApplyTotal = uniqueIds.size();
     emit triageStateChanged();
-    applyNextLikedTriageRemoval(uniqueIds, 0, 0);
+    applyNextLikedTriageRemoval(uniqueIds, 0, 0, QString());
 }
 
-void AppController::applyNextLikedTriageRemoval(QStringList remainingIds, int removedCount, int failedCount)
+void AppController::applyNextLikedTriageRemoval(QStringList remainingIds,
+                                                int removedCount,
+                                                int failedCount,
+                                                QString lastError)
 {
     if (remainingIds.isEmpty() || !m_ytm) {
         m_triageApplying = false;
         rebuildTriageTracksVariant();
         emit triageApplyCompleted(removedCount, failedCount);
         if (failedCount > 0) {
-            emit statusToastRequested(QStringLiteral("Removed %1 track(s) (%2 failed)").arg(removedCount).arg(failedCount));
+            if (removedCount > 0) {
+                emit statusToastRequested(
+                    lastError.isEmpty()
+                        ? QStringLiteral("Removed %1 track(s) (%2 failed)").arg(removedCount).arg(failedCount)
+                        : QStringLiteral("Removed %1 track(s) (%2 failed: %3)").arg(removedCount).arg(failedCount).arg(lastError));
+            } else {
+                emit statusToastRequested(
+                    lastError.isEmpty()
+                        ? QStringLiteral("Failed to remove %1 track(s) from Liked Songs").arg(failedCount)
+                        : QStringLiteral("Failed to remove %1 track(s): %2").arg(failedCount).arg(lastError));
+            }
         } else {
             emit statusToastRequested(QStringLiteral("Removed %1 track(s) from Liked Songs").arg(removedCount));
         }
@@ -3184,54 +3274,84 @@ void AppController::applyNextLikedTriageRemoval(QStringList remainingIds, int re
     }
 
     const QString vid = remainingIds.takeFirst();
-    const QPointer<AppController> self(this);
-    m_ytm->rateTrack(vid, QStringLiteral("INDIFFERENT"),
-                     [self, vid, remainingIds, removedCount, failedCount](bool ok, const QString &, const QString &) {
-                         if (!self) {
-                             return;
-                         }
-                         int nextRemoved = removedCount;
-                         int nextFailed = failedCount;
-                         if (ok) {
-                             ++nextRemoved;
-                             self->m_recentlyUnlikedVideoIds.insert(vid);
-                             self->m_knownSavedVideoIds.remove(vid);
-                             for (int i = self->m_cachedLikedTracks.size() - 1; i >= 0; --i) {
-                                 if (self->m_cachedLikedTracks.at(i).videoId == vid) {
-                                     self->m_cachedLikedTracks.removeAt(i);
-                                 }
-                             }
-                             for (int i = self->m_triageTrackItems.size() - 1; i >= 0; --i) {
-                                 if (self->m_triageTrackItems.at(i).videoId == vid) {
-                                     self->m_triageTrackItems.removeAt(i);
-                                 }
-                             }
-                             if (self->m_activeLibraryTab == 0) {
-                                 self->m_libraryTracksModel->removeBySetOrVideoId(QString(), vid);
-                             }
-                             self->m_searchTracksModel->updateLikeStatus(vid, QStringLiteral("INDIFFERENT"));
-                             self->m_searchVideosModel->updateLikeStatus(vid, QStringLiteral("INDIFFERENT"));
-                             self->m_detailTracksModel->updateLikeStatus(vid, QStringLiteral("INDIFFERENT"));
-                             self->m_discoverHistoryModel->updateLikeStatus(vid, QStringLiteral("INDIFFERENT"));
-                             if (self->m_queue) {
-                                 self->m_queue->updateTrackRating(vid, QStringLiteral("INDIFFERENT"));
-                             }
-                         } else {
-                             ++nextFailed;
-                         }
-                         ++self->m_triageApplyDone;
-                         emit self->triageStateChanged();
+    const QString origId = resolveOriginalVideoId(vid);
+    QStringList targetIds{vid};
+    if (!origId.isEmpty() && origId != vid) {
+        targetIds.append(origId);
+    }
 
-                         if (remainingIds.isEmpty()) {
-                             self->applyNextLikedTriageRemoval(remainingIds, nextRemoved, nextFailed);
-                         } else {
-                             QTimer::singleShot(200, self, [self, remainingIds, nextRemoved, nextFailed]() {
-                                 if (self) {
-                                     self->applyNextLikedTriageRemoval(remainingIds, nextRemoved, nextFailed);
-                                 }
-                             });
-                         }
-                     });
+    struct TriageBatchState {
+        int remaining = 0;
+        QString firstError;
+    };
+    auto batch = std::make_shared<TriageBatchState>();
+    batch->remaining = targetIds.size();
+
+    const QPointer<AppController> self(this);
+    for (const QString &targetId : std::as_const(targetIds)) {
+        m_ytm->rateTrack(
+            targetId,
+            QStringLiteral("INDIFFERENT"),
+            [self, batch, targetIds, remainingIds, removedCount, failedCount, lastError](bool ok, const QString &, const QString &err) {
+                if (!self) {
+                    return;
+                }
+                if (!ok && batch->firstError.isEmpty()) {
+                    batch->firstError = err.isEmpty() ? QStringLiteral("Unknown error") : err;
+                }
+                if (--batch->remaining > 0) {
+                    return;
+                }
+
+                int nextRemoved = removedCount;
+                int nextFailed = failedCount;
+                QString nextErr = lastError;
+                if (batch->firstError.isEmpty()) {
+                    ++nextRemoved;
+                    for (const QString &id : std::as_const(targetIds)) {
+                        self->m_recentlyUnlikedVideoIds.insert(id);
+                        self->m_knownSavedVideoIds.remove(id);
+                        for (int i = self->m_cachedLikedTracks.size() - 1; i >= 0; --i) {
+                            const auto &ct = self->m_cachedLikedTracks.at(i);
+                            if (ct.videoId == id || ct.originalVideoId == id) {
+                                self->m_cachedLikedTracks.removeAt(i);
+                            }
+                        }
+                        for (int i = self->m_triageTrackItems.size() - 1; i >= 0; --i) {
+                            const auto &tt = self->m_triageTrackItems.at(i);
+                            if (tt.videoId == id || tt.originalVideoId == id) {
+                                self->m_triageTrackItems.removeAt(i);
+                            }
+                        }
+                        if (self->m_activeLibraryTab == 0) {
+                            self->m_libraryTracksModel->removeBySetOrVideoId(QString(), id);
+                        }
+                        self->m_searchTracksModel->updateLikeStatus(id, QStringLiteral("INDIFFERENT"));
+                        self->m_searchVideosModel->updateLikeStatus(id, QStringLiteral("INDIFFERENT"));
+                        self->m_detailTracksModel->updateLikeStatus(id, QStringLiteral("INDIFFERENT"));
+                        self->m_discoverHistoryModel->updateLikeStatus(id, QStringLiteral("INDIFFERENT"));
+                        if (self->m_queue) {
+                            self->m_queue->updateTrackRating(id, QStringLiteral("INDIFFERENT"));
+                        }
+                    }
+                } else {
+                    ++nextFailed;
+                    nextErr = batch->firstError;
+                }
+                ++self->m_triageApplyDone;
+                emit self->triageStateChanged();
+
+                if (remainingIds.isEmpty()) {
+                    self->applyNextLikedTriageRemoval(remainingIds, nextRemoved, nextFailed, nextErr);
+                } else {
+                    QTimer::singleShot(200, self, [self, remainingIds, nextRemoved, nextFailed, nextErr]() {
+                        if (self) {
+                            self->applyNextLikedTriageRemoval(remainingIds, nextRemoved, nextFailed, nextErr);
+                        }
+                    });
+                }
+            });
+    }
 }
 
 } // namespace KytMusic

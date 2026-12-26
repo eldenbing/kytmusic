@@ -2163,6 +2163,56 @@ private slots:
         QCOMPARE(plDetail.continuation, QString());
         QVERIFY(plDetail.shelves.isEmpty());
     }
+
+    void testLikedSongsNeverDeduplicateVideoIds()
+    {
+        const QByteArray dupLikedRaw = R"json({
+          "contents": {
+            "singleColumnBrowseResultsRenderer": {
+              "tabs": [{
+                "tabRenderer": {
+                  "selected": true,
+                  "content": {
+                    "sectionListRenderer": {
+                      "contents": [{
+                        "musicShelfRenderer": {
+                          "contents": [
+                            {
+                              "musicResponsiveListItemRenderer": {
+                                "playlistItemData": { "videoId": "vid_clean_orig" },
+                                "flexColumns": [
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Track Name (Clean)" }] } } },
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Same Artist" }] } } }
+                                ]
+                              }
+                            },
+                            {
+                              "musicResponsiveListItemRenderer": {
+                                "playlistItemData": { "videoId": "vid_explicit_dup" },
+                                "badges": [{ "musicInlineBadgeRenderer": { "icon": { "iconType": "MUSIC_EXPLICIT_BADGE" } } }],
+                                "flexColumns": [
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Track Name" }] } } },
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Same Artist" }] } } }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }]
+                    }
+                  }
+                }
+              }]
+            }
+          }
+        })json";
+
+        const BrowseDetailData libLiked = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(dupLikedRaw).object(), QStringLiteral("FEmusic_liked_videos"));
+        QCOMPARE(libLiked.tracks.size(), 2);
+        QCOMPARE(libLiked.tracks.at(0).videoId, QStringLiteral("vid_clean_orig"));
+        QCOMPARE(libLiked.tracks.at(1).videoId, QStringLiteral("vid_explicit_dup"));
+    }
 };
 
 QTEST_MAIN(TestInnertubeParser)

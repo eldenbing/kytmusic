@@ -218,6 +218,50 @@ Kirigami.ScrollablePage {
                 }
             }
 
+            Rectangle {
+                id: songsOnlyChip
+                readonly property bool active: appController.libraryTracksModel.hideVideos
+                visible: appController.activeLibraryTab === 0
+                         && appController.libraryTracksModel.totalCount > 0
+                implicitWidth: songsOnlyRow.implicitWidth + Theme.px(24)
+                implicitHeight: Theme.px(34)
+                radius: Theme.radiusPill
+                color: songsOnlyChip.active
+                       ? Theme.accentSubtle
+                       : (songsOnlyMouse.containsMouse ? Theme.bgCardHover : Theme.bgSurface)
+                Behavior on color { ColorAnimation { duration: Theme.durFast } }
+
+                RowLayout {
+                    id: songsOnlyRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Kirigami.Icon {
+                        source: "audio-x-generic"
+                        Layout.preferredWidth: Theme.iconMd
+                        Layout.preferredHeight: Theme.iconMd
+                        color: songsOnlyChip.active ? Theme.accent : Theme.textSecondary
+                    }
+                    Controls.Label {
+                        text: i18n("Songs Only")
+                        color: songsOnlyChip.active ? Theme.accent : Theme.textPrimary
+                        font.pixelSize: Theme.fontBody
+                        font.weight: songsOnlyChip.active ? Font.DemiBold : Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    id: songsOnlyMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: appController.libraryTracksModel.hideVideos = !appController.libraryTracksModel.hideVideos
+                }
+
+                Controls.ToolTip.text: i18n("Hide YouTube videos and non-song uploads")
+                Controls.ToolTip.visible: songsOnlyMouse.containsMouse
+                Controls.ToolTip.delay: 350
+            }
+
             Controls.TextField {
                 id: libFilterField
                 width: Theme.px(230)

@@ -77,6 +77,7 @@ QJsonObject TrackItem::toJson() const
     }
     return QJsonObject{
         {QStringLiteral("videoId"), videoId},
+        {QStringLiteral("originalVideoId"), originalVideoId},
         {QStringLiteral("title"), title},
         {QStringLiteral("artists"), artistArr},
         {QStringLiteral("album"), album.toJson()},
@@ -96,6 +97,7 @@ TrackItem TrackItem::fromJson(const QJsonObject &obj)
 {
     TrackItem item;
     item.videoId = obj.value(QStringLiteral("videoId")).toString();
+    item.originalVideoId = obj.value(QStringLiteral("originalVideoId")).toString();
     item.title = obj.value(QStringLiteral("title")).toString();
     const QJsonArray artistArr = obj.value(QStringLiteral("artists")).toArray();
     for (const auto &val : artistArr) {
@@ -123,6 +125,7 @@ QVariantMap TrackItem::toVariantMap() const
     }
     return QVariantMap{
         {QStringLiteral("videoId"), videoId},
+        {QStringLiteral("originalVideoId"), originalVideoId},
         {QStringLiteral("title"), title},
         {QStringLiteral("artistDisplay"), artistDisplay()},
         {QStringLiteral("artists"), artistList},

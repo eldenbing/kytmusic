@@ -19,7 +19,7 @@ Controls.Popup {
                  ? Controls.Popup.NoAutoClose
                  : Controls.Popup.CloseOnEscape
 
-    property bool videosOnly: false
+    property int filterMode: 0 // 0=All, 1=Songs Only, 2=Videos Only
     property int orderMode: 0 // 0=Newest first, 1=Oldest first, 2=Random
     property bool autoPreview: false
     property bool confirmStage: false
@@ -46,6 +46,17 @@ Controls.Popup {
         return map
     }
 
+    readonly property int songCount: {
+        const src = appController.triageTracks || []
+        let n = 0
+        for (let i = 0; i < src.length; ++i) {
+            if (src[i].isVideo !== true) {
+                ++n
+            }
+        }
+        return n
+    }
+
     readonly property int videoCount: {
         const src = appController.triageTracks || []
         let n = 0
@@ -66,7 +77,8 @@ Controls.Popup {
                                         : null
     readonly property bool isCurrentPlayingTrack: root.currentTrack !== null
                                                   && playbackController.hasTrack
-                                                  && playbackController.currentTrack.videoId === root.currentVideoId
+                                                  && (playbackController.currentTrack.videoId === root.currentVideoId
+                                                      || playbackController.currentTrack.originalVideoId === root.currentVideoId)
 
     readonly property int keptCount: {
         const _v = root.decisionsVersion
@@ -133,7 +145,8 @@ Controls.Popup {
         for (let i = 0; i < src.length; ++i) {
             const t = src[i]
             if (!t.videoId) continue
-            if (root.videosOnly && t.isVideo !== true) continue
+            if (root.filterMode === 1 && t.isVideo === true) continue
+            if (root.filterMode === 2 && t.isVideo !== true) continue
             filtered.push(t.videoId)
         }
         if (root.orderMode === 1) {
@@ -168,7 +181,8 @@ Controls.Popup {
         for (let i = 0; i < src.length; ++i) {
             const t = src[i]
             if (!t.videoId || existing[t.videoId]) continue
-            if (root.videosOnly && t.isVideo !== true) continue
+            if (root.filterMode === 1 && t.isVideo === true) continue
+            if (root.filterMode === 2 && t.isVideo !== true) continue
             extras.push(t.videoId)
         }
         if (extras.length > 0) {
@@ -310,7 +324,8 @@ Controls.Popup {
             if (root.opened && root.pendingSeekRatio >= 0
                     && root.pendingSeekVideoId.length > 0
                     && playbackController.hasTrack
-                    && playbackController.currentTrack.videoId === root.pendingSeekVideoId
+                    && (playbackController.currentTrack.videoId === root.pendingSeekVideoId
+                        || playbackController.currentTrack.originalVideoId === root.pendingSeekVideoId)
                     && mpvController.duration > 0) {
                 const ratio = root.pendingSeekRatio
                 root.pendingSeekRatio = -1
@@ -437,10 +452,23 @@ Controls.Popup {
             Controls.Button {
                 text: i18n("All (%1)", (appController.triageTracks || []).length)
                 checkable: true
-                checked: !root.videosOnly
+                checked: root.filterMode === 0
                 onClicked: {
-                    if (root.videosOnly) {
-                        root.videosOnly = false
+                    if (root.filterMode !== 0) {
+                        root.filterMode = 0
+                        root.rebuildOrder(true)
+                        root.currentIndex = 0
+                    }
+                }
+            }
+
+            Controls.Button {
+                text: i18n("Songs Only (%1)", root.songCount)
+                checkable: true
+                checked: root.filterMode === 1
+                onClicked: {
+                    if (root.filterMode !== 1) {
+                        root.filterMode = 1
                         root.rebuildOrder(true)
                         root.currentIndex = 0
                     }
@@ -450,10 +478,10 @@ Controls.Popup {
             Controls.Button {
                 text: i18n("Videos Only (%1)", root.videoCount)
                 checkable: true
-                checked: root.videosOnly
+                checked: root.filterMode === 2
                 onClicked: {
-                    if (!root.videosOnly) {
-                        root.videosOnly = true
+                    if (root.filterMode !== 2) {
+                        root.filterMode = 2
                         root.rebuildOrder(true)
                         root.currentIndex = 0
                     }
