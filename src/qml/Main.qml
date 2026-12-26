@@ -47,6 +47,7 @@ Kirigami.ApplicationWindow {
     property bool couchTransitioning: false
     property bool navCollapsed: false
     property int currentNavIndex: 0
+    property string activeDetailBrowseId: ""
     property real savedSearchScrollY: 0
     property var navBackStack: []
     property var navForwardStack: []
@@ -137,6 +138,45 @@ Kirigami.ApplicationWindow {
 
     readonly property bool canGoBack: root.couchMode || root.nowPlayingOpen || root.navBackStack.length > 0 || pageStack.depth > 1
     readonly property bool canGoForward: !root.couchMode && !root.nowPlayingOpen && root.navForwardStack.length > 0
+    readonly property bool showingDetailPage: Boolean(pageStack.currentItem && pageStack.currentItem.objectName === "detailPage")
+    readonly property string effectiveDetailBrowseId: {
+        if (!root.showingDetailPage) {
+            return ""
+        }
+        if (appController.detailLoading && root.activeDetailBrowseId.length > 0) {
+            return root.activeDetailBrowseId
+        }
+        return appController.detailHeader.browseId || root.activeDetailBrowseId || ""
+    }
+    readonly property string effectiveDetailPlaylistId: {
+        if (!root.showingDetailPage) {
+            return ""
+        }
+        const headerPlId = appController.detailHeader.playlistId || ""
+        if (headerPlId.length > 0 && !(appController.detailLoading && root.activeDetailBrowseId.length > 0)) {
+            return headerPlId
+        }
+        const bId = root.effectiveDetailBrowseId
+        return bId.startsWith("VL") ? bId.substring(2) : ""
+    }
+
+    function isSidebarPlaylistActive(item) {
+        if (!root.showingDetailPage || !item) {
+            return false
+        }
+        const itemBrowseId = item.browseId || ""
+        const detailBrowseId = root.effectiveDetailBrowseId
+        if (itemBrowseId.length > 0 && detailBrowseId.length > 0 && itemBrowseId === detailBrowseId) {
+            return true
+        }
+        let itemPlId = item.playlistId || ""
+        if (itemPlId.length === 0 && itemBrowseId.startsWith("VL")) {
+            itemPlId = itemBrowseId.substring(2)
+        }
+        const detailPlId = root.effectiveDetailPlaylistId
+        return itemPlId.length > 0 && detailPlId.length > 0 && itemPlId === detailPlId
+    }
+
     readonly property string currentPageTitle: {
         if (root.nowPlayingOpen) {
             return i18n("Now Playing")
@@ -474,6 +514,7 @@ Kirigami.ApplicationWindow {
         } else if (tryPopIfSameSection
                    && pageStack.depth > 1
                    && entry.navIndex === root.currentNavIndex) {
+            root.activeDetailBrowseId = ""
             pageStack.pop()
             root.currentNavEntry = entry
         } else {
@@ -504,6 +545,7 @@ Kirigami.ApplicationWindow {
             return true
         }
         if (pageStack.depth > 1) {
+            root.activeDetailBrowseId = ""
             pageStack.pop()
             root.currentNavEntry = { type: "section", navIndex: root.currentNavIndex }
             return true
@@ -576,6 +618,7 @@ Kirigami.ApplicationWindow {
             root.savedSearchScrollY = pageStack.currentItem.flickable.contentY
         }
         nowPlayingOpen = false
+        root.activeDetailBrowseId = ""
         root.pushNavHistory({ type: "section", navIndex: index })
         currentNavIndex = index
         const libTab = libraryTabForNavIndex(index)
@@ -636,6 +679,7 @@ Kirigami.ApplicationWindow {
             root.exitCouchMode()
         }
         nowPlayingOpen = false
+        root.activeDetailBrowseId = browseId || ""
         root.pushNavHistory({ type: "detail", browseId: browseId, params: params || "" })
         if (!(pageStack.currentItem && pageStack.currentItem.objectName === "detailPage")) {
             pageStack.push(detailPageComponent)
@@ -869,7 +913,7 @@ Kirigami.ApplicationWindow {
                                     required property var modelData
                                     label: modelData.label
                                     iconName: modelData.icon
-                                    active: root.currentNavIndex === modelData.idx
+                                    active: !root.showingDetailPage && root.currentNavIndex === modelData.idx
                                     collapsed: root.navCollapsed
                                     onTriggered: root.navigateToSection(modelData.idx)
                                 }
@@ -910,7 +954,7 @@ Kirigami.ApplicationWindow {
                                     required property var modelData
                                     label: modelData.label
                                     iconName: modelData.icon
-                                    active: root.currentNavIndex === modelData.idx
+                                    active: !root.showingDetailPage && root.currentNavIndex === modelData.idx
                                     collapsed: root.navCollapsed
                                     onTriggered: root.navigateToSection(modelData.idx)
                                 }
@@ -950,7 +994,7 @@ Kirigami.ApplicationWindow {
                                     required property var modelData
                                     label: modelData.label
                                     iconName: modelData.icon
-                                    active: root.currentNavIndex === modelData.idx
+                                    active: !root.showingDetailPage && root.currentNavIndex === modelData.idx
                                     collapsed: root.navCollapsed
                                     onTriggered: root.navigateToSection(modelData.idx)
                                 }
@@ -977,6 +1021,7 @@ Kirigami.ApplicationWindow {
                                     readonly property bool pinned: mergedPlRow.modelData.isPinnedEntry === true
                                                                    || ((appController.pinnedPlaylists.length >= 0)
                                                                        && appController.isPlaylistPinned(mergedPlRow.modelData.browseId || ""))
+                                    readonly property bool isActivePlaylist: root.isSidebarPlaylistActive(mergedPlRow.modelData)
 
                                     Layout.fillWidth: true
                                     Layout.leftMargin: 8
@@ -985,9 +1030,21 @@ Kirigami.ApplicationWindow {
 
                                     Rectangle {
                                         anchors.fill: parent
-                                        radius: Theme.radiusControl
-                                        color: plRowMouse.containsMouse ? Theme.hoverOverlay : "transparent"
+                                        radius: Theme.radiusNav
+                                        color: mergedPlRow.isActivePlaylist
+                                               ? Theme.accentSubtle
+                                               : (plRowMouse.containsMouse ? Theme.hoverOverlay : "transparent")
                                         Behavior on color { ColorAnimation { duration: Theme.durFast } }
+                                    }
+
+                                    Rectangle {
+                                        width: 3
+                                        height: 16
+                                        radius: 2
+                                        color: Theme.accent
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: mergedPlRow.isActivePlaylist
                                     }
 
                                     RowLayout {
@@ -1000,16 +1057,21 @@ Kirigami.ApplicationWindow {
                                             source: mergedPlRow.modelData.isPinnedEntry ? "pin" : "view-media-playlist"
                                             Layout.preferredWidth: Theme.px(14)
                                             Layout.preferredHeight: Theme.px(14)
-                                            color: mergedPlRow.modelData.isPinnedEntry
-                                                   ? (plRowMouse.containsMouse ? Theme.accent : Theme.withAlpha(Theme.accent, 0.85))
-                                                   : (plRowMouse.containsMouse ? Theme.textPrimary : Theme.textMuted)
+                                            color: mergedPlRow.isActivePlaylist
+                                                   ? Theme.accent
+                                                   : (mergedPlRow.modelData.isPinnedEntry
+                                                      ? (plRowMouse.containsMouse ? Theme.accent : Theme.withAlpha(Theme.accent, 0.85))
+                                                      : (plRowMouse.containsMouse ? Theme.textPrimary : Theme.textMuted))
                                         }
 
                                         Controls.Label {
                                             Layout.fillWidth: true
                                             text: mergedPlRow.modelData.title || ""
-                                            color: plRowMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                            color: mergedPlRow.isActivePlaylist
+                                                   ? Theme.textPrimary
+                                                   : (plRowMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
                                             font.pixelSize: Theme.fontSm
+                                            font.weight: mergedPlRow.isActivePlaylist ? Font.DemiBold : Font.Normal
                                             elide: Text.ElideRight
                                         }
                                     }
@@ -1105,7 +1167,7 @@ Kirigami.ApplicationWindow {
                         SidebarNavItem {
                             label: i18n("Settings")
                             iconName: "configure"
-                            active: root.currentNavIndex === 8
+                            active: !root.showingDetailPage && root.currentNavIndex === 8
                             collapsed: true
                             onTriggered: root.navigateToSection(8)
                         }
@@ -1237,7 +1299,7 @@ Kirigami.ApplicationWindow {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: Theme.radiusControl
-                                color: root.currentNavIndex === 8
+                                color: (!root.showingDetailPage && root.currentNavIndex === 8)
                                        ? Theme.accentSubtle
                                        : (footerSettingsMouse.containsMouse ? Theme.hoverOverlayStrong : "transparent")
                                 Behavior on color { ColorAnimation { duration: Theme.durFast } }
@@ -1248,7 +1310,7 @@ Kirigami.ApplicationWindow {
                                 width: Theme.iconMd
                                 height: Theme.iconMd
                                 source: "configure"
-                                color: root.currentNavIndex === 8
+                                color: (!root.showingDetailPage && root.currentNavIndex === 8)
                                        ? Theme.accent
                                        : (footerSettingsMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
                             }

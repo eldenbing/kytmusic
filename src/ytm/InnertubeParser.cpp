@@ -24,6 +24,20 @@ QString normalizeThumbUrl(const QString &url)
     return url;
 }
 
+bool isSuggestionShelfTitle(const QString &title)
+{
+    const QString low = title.trimmed().toLower();
+    if (low.isEmpty()) {
+        return false;
+    }
+    return low.contains(QStringLiteral("suggestion"))
+           || low.contains(QStringLiteral("recommended"))
+           || low.contains(QStringLiteral("related"))
+           || low.contains(QStringLiteral("you might also like"))
+           || low.contains(QStringLiteral("more like this"))
+           || low.contains(QStringLiteral("similar"));
+}
+
 QString pickBestThumbFromArray(const QJsonArray &arr)
 {
     if (arr.isEmpty()) {
@@ -2068,7 +2082,9 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
             .toString();
     };
 
-    const bool isLikedPlaylist = (browseId == QStringLiteral("VLLM") || browseId == QStringLiteral("LM"));
+    const bool isStrictLikedPlaylist = (browseId == QStringLiteral("VLLM") || browseId == QStringLiteral("LM"));
+    const bool isLikedBrowse = (browseId == QStringLiteral("FEmusic_liked_videos"));
+    const bool isLikedPlaylist = isStrictLikedPlaylist || isLikedBrowse;
     const bool isHistoryFeed = (browseId == QStringLiteral("FEmusic_history"));
     bool hasPlaylistShelf = false;
 
@@ -2168,14 +2184,20 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                 }
             }
         } else if (obj.contains(QStringLiteral("musicShelfRenderer"))) {
-            if (isLikedPlaylist) {
+            if (isStrictLikedPlaylist) {
                 // Never mix "Suggestions" / recommended musicShelfRenderer tracks into Liked Songs.
                 continue;
             }
             const QJsonObject mShelf = obj.value(QStringLiteral("musicShelfRenderer")).toObject();
             HomeShelf parsedShelf = parseMusicShelf(mShelf);
-            if (detail.isPlaylist && !isHistoryFeed && (hasPlaylistShelf || !parsedShelf.title.isEmpty())) {
-                if (!parsedShelf.items.isEmpty()) {
+            const bool isSuggestionShelf = isSuggestionShelfTitle(parsedShelf.title);
+            if (isLikedBrowse) {
+                if (hasPlaylistShelf || isSuggestionShelf || !parsedShelf.title.isEmpty()) {
+                    continue;
+                }
+            } else if (detail.isPlaylist && !isHistoryFeed
+                       && (isSuggestionShelf || hasPlaylistShelf || !parsedShelf.title.isEmpty())) {
+                if (!isSuggestionShelf && !parsedShelf.items.isEmpty()) {
                     detail.shelves.append(std::move(parsedShelf));
                 }
                 continue;
@@ -2257,13 +2279,15 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                     if (t.isValid()) {
                         detail.tracks.append(std::move(t));
                     }
-                } else if (!s.browseId.isEmpty() || !s.title.isEmpty()) {
+                } else if (!isLikedPlaylist && (!s.browseId.isEmpty() || !s.title.isEmpty())) {
                     contShelf.items.append(std::move(s));
                 }
             } else if (cObj.contains(QStringLiteral("musicTwoRowItemRenderer"))) {
-                ShelfItem s = parseTwoRowItem(cObj.value(QStringLiteral("musicTwoRowItemRenderer")).toObject());
-                if (!s.browseId.isEmpty() || !s.videoId.isEmpty() || !s.title.isEmpty()) {
-                    contShelf.items.append(std::move(s));
+                if (!isLikedPlaylist) {
+                    ShelfItem s = parseTwoRowItem(cObj.value(QStringLiteral("musicTwoRowItemRenderer")).toObject());
+                    if (!s.browseId.isEmpty() || !s.videoId.isEmpty() || !s.title.isEmpty()) {
+                        contShelf.items.append(std::move(s));
+                    }
                 }
             } else if (detail.continuation.isEmpty()) {
                 const QString tok = extractContItemToken(cObj);
@@ -2272,7 +2296,7 @@ BrowseDetailData InnertubeParser::parseBrowseDetail(const QJsonObject &root, con
                 }
             }
         }
-        if (!contShelf.items.isEmpty()) {
+        if (!isLikedPlaylist && !contShelf.items.isEmpty()) {
             detail.shelves.append(std::move(contShelf));
         }
     }

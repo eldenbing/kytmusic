@@ -316,8 +316,12 @@ void PlaybackController::next()
 {
     m_pendingStartPosition = 0.0;
     if (!m_queue->advanceNext(false)) {
+        const bool keepPlaylistShuffle = m_queue->isShuffle()
+                                         && m_queue->effectiveLoopPlaylistInShuffle()
+                                         && m_queue->autoplayStartIndex() < 0
+                                         && !m_queue->activePlaylistId().isEmpty();
         const TrackItem t = currentTrack();
-        if (t.isValid() && KytMusicSettings::self()->autoplayRadio()) {
+        if (!keepPlaylistShuffle && t.isValid() && KytMusicSettings::self()->autoplayRadio()) {
             onNeedAutoplayContinuation(t.videoId, m_queue->activePlaylistId());
         }
     }
@@ -645,6 +649,12 @@ void PlaybackController::onPositionChanged()
 
 void PlaybackController::onNeedAutoplayContinuation(const QString &lastVideoId, const QString &playlistId)
 {
+    if (m_queue && m_queue->isShuffle()
+        && m_queue->effectiveLoopPlaylistInShuffle()
+        && m_queue->autoplayStartIndex() < 0
+        && !m_queue->activePlaylistId().isEmpty()) {
+        return;
+    }
     if (!KytMusicSettings::self()->autoplayRadio() || lastVideoId.isEmpty()) {
         return;
     }

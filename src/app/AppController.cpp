@@ -1110,18 +1110,34 @@ void AppController::fetchRemainingForShuffle(const QString &browseId,
                                return;
                            }
                            if (!data.tracks.isEmpty()) {
-                               if (isLibrary && m_libraryBrowseId == browseId) {
-                                   m_libraryTracksModel->appendTracks(data.tracks);
-                               } else if (!isLibrary && m_currentDetail.browseId == browseId) {
-                                   m_detailTracksModel->appendTracks(data.tracks);
+                               QList<TrackItem> tracks = data.tracks;
+                               if ((browseId == QStringLiteral("VLLM")
+                                    || browseId == QStringLiteral("LM")
+                                    || browseId == QStringLiteral("FEmusic_liked_videos"))
+                                   && !m_recentlyUnlikedVideoIds.isEmpty()) {
+                                   for (int i = tracks.size() - 1; i >= 0; --i) {
+                                       if (m_recentlyUnlikedVideoIds.contains(tracks.at(i).videoId)) {
+                                           tracks.removeAt(i);
+                                       }
+                                   }
                                }
-                               m_queue->appendTracksShuffled(data.tracks);
-                               if (isLibrary && m_libraryBrowseId == browseId
-                                   && m_libraryTracksModel->sortMode() == TrackListModel::Shuffled) {
-                                   m_libraryTracksModel->applyShuffledOrder(m_queue->tracks());
-                               } else if (!isLibrary && m_currentDetail.browseId == browseId
-                                          && m_detailTracksModel->sortMode() == TrackListModel::Shuffled) {
-                                   m_detailTracksModel->applyShuffledOrder(m_queue->tracks());
+                               if (!tracks.isEmpty()) {
+                                   applyCachedArtworkOverrides(tracks);
+                                   applyCachedMetadata(tracks);
+                                   if (isLibrary && m_libraryBrowseId == browseId) {
+                                       m_libraryTracksModel->appendTracks(tracks);
+                                   } else if (!isLibrary && m_currentDetail.browseId == browseId) {
+                                       m_detailTracksModel->appendTracks(tracks);
+                                   }
+                                   m_queue->appendTracksShuffled(tracks);
+                                   if (isLibrary && m_libraryBrowseId == browseId
+                                       && m_libraryTracksModel->sortMode() == TrackListModel::Shuffled) {
+                                       m_libraryTracksModel->applyShuffledOrder(m_queue->tracks());
+                                   } else if (!isLibrary && m_currentDetail.browseId == browseId
+                                              && m_detailTracksModel->sortMode() == TrackListModel::Shuffled) {
+                                       m_detailTracksModel->applyShuffledOrder(m_queue->tracks());
+                                   }
+                                   enqueueMissingDurationEnrichment(tracks);
                                }
                            }
                            if (isLibrary && m_libraryBrowseId == browseId) {

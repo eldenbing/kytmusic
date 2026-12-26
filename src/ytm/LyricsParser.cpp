@@ -33,6 +33,159 @@ bool containsVariantToken(const QString &text, const QString &token)
     return hay.contains(needle);
 }
 
+struct ArtistMatchResult {
+    bool matched = false;
+    bool exactOrDirect = false;
+};
+
+QStringList splitArtistTokens(const QString &rawArtist)
+{
+    static const QRegularExpression splitRe(
+        QStringLiteral(R"(\s*(?:,|&|;|/|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bx\b|\band\b)\s*)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QStringList parts = rawArtist.split(splitRe, Qt::SkipEmptyParts);
+    QStringList out;
+    for (const QString &part : parts) {
+        const QString key = normalizeComparisonKey(part);
+        if (key.size() >= 3 && !out.contains(key)) {
+            out.append(key);
+        }
+    }
+    return out;
+}
+
+bool containsWordKey(const QString &hayKey, const QString &needleKey)
+{
+    if (hayKey.isEmpty() || needleKey.isEmpty()) {
+        return false;
+    }
+    if (hayKey == needleKey) {
+        return true;
+    }
+    const QString hay = QLatin1Char(' ') + hayKey + QLatin1Char(' ');
+    const QString needle = QLatin1Char(' ') + needleKey + QLatin1Char(' ');
+    return hay.contains(needle);
+}
+
+ArtistMatchResult artistMatchesMetadata(const QString &targetArtist,
+                                        const QString &candArtist,
+                                        const QString &candTitle,
+                                        const QString &candAlbum)
+{
+    const QString targetPrimaryKey = normalizeComparisonKey(LyricsParser::normalizeArtistName(targetArtist));
+    const QString targetRawKey = normalizeComparisonKey(targetArtist);
+    if (targetPrimaryKey.isEmpty() && targetRawKey.isEmpty()) {
+        return {true, true};
+    }
+
+    const QString candArtistKey = normalizeComparisonKey(LyricsParser::normalizeArtistName(candArtist));
+    const QString candRawArtistKey = normalizeComparisonKey(candArtist);
+    const QString candTitleKey = normalizeComparisonKey(candTitle);
+    const QString candAlbumKey = normalizeComparisonKey(candAlbum);
+
+    if ((!targetPrimaryKey.isEmpty() && (candArtistKey == targetPrimaryKey || candRawArtistKey == targetPrimaryKey))
+        || (!targetRawKey.isEmpty() && (candRawArtistKey == targetRawKey || candArtistKey == targetRawKey))) {
+        return {true, true};
+    }
+
+    if (!targetPrimaryKey.isEmpty()
+        && (containsWordKey(candRawArtistKey, targetPrimaryKey)
+            || containsWordKey(targetPrimaryKey, candArtistKey))) {
+        return {true, true};
+    }
+
+    const QStringList targetTokens = splitArtistTokens(targetArtist);
+    for (const QString &tok : targetTokens) {
+        if (containsWordKey(candRawArtistKey, tok) || containsWordKey(candArtistKey, tok)) {
+            return {true, true};
+        }
+    }
+
+    if (!targetPrimaryKey.isEmpty()
+        && (containsWordKey(candTitleKey, targetPrimaryKey) || containsWordKey(candAlbumKey, targetPrimaryKey))) {
+        return {true, false};
+    }
+    for (const QString &tok : targetTokens) {
+        if (tok.size() >= 4 && (containsWordKey(candTitleKey, tok) || containsWordKey(candAlbumKey, tok))) {
+            return {true, false};
+        }
+    }
+
+    return {false, false};
+}
+
+bool isNonLatinScriptChar(QChar ch)
+{
+    const QChar::Script script = ch.script();
+    switch (script) {
+    case QChar::Script_Common:
+    case QChar::Script_Inherited:
+    case QChar::Script_Unknown:
+    case QChar::Script_Latin:
+        return false;
+    default:
+        return true;
+    }
+}
+
+bool isPureAsciiText(const QString &text)
+{
+    for (QChar ch : text) {
+        if (ch.unicode() > 127) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool hasNonLatinScript(const QString &text)
+{
+    for (QChar ch : text) {
+        if (isNonLatinScriptChar(ch)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool hasScriptOrLanguageMismatch(const QString &targetTitle,
+                                 const QString &targetArtist,
+                                 const QString &candTitle,
+                                 const QString &candArtist,
+                                 const QString &lyricsSample)
+{
+    const QString targetCombined = targetTitle + QLatin1Char(' ') + targetArtist;
+    const bool targetHasNonLatin = hasNonLatinScript(targetCombined);
+    const bool targetIsAscii = isPureAsciiText(targetCombined);
+
+    const QString candMeta = candTitle + QLatin1Char(' ') + candArtist;
+    if (!targetHasNonLatin && (hasNonLatinScript(candMeta) || hasNonLatinScript(lyricsSample))) {
+        return true;
+    }
+
+    if (targetIsAscii && !lyricsSample.isEmpty()) {
+        if (lyricsSample.contains(QChar(0x00BF)) /* ¿ */
+            || lyricsSample.contains(QChar(0x00A1)) /* ¡ */) {
+            return true;
+        }
+        int letterCount = 0;
+        int nonAsciiLetterCount = 0;
+        for (QChar ch : lyricsSample) {
+            if (ch.isLetter()) {
+                ++letterCount;
+                if (ch.unicode() > 127) {
+                    ++nonAsciiLetterCount;
+                }
+            }
+        }
+        if (letterCount >= 20 && nonAsciiLetterCount * 100 >= letterCount * 5) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 } // namespace
 
 LyricsData LyricsParser::parseLrc(const QString &lrcText, const QString &source)
@@ -304,8 +457,6 @@ QList<LyricsCandidate> LyricsParser::rankLrcLibResults(const QJsonArray &candida
         const QString candArtist = obj.value(QStringLiteral("artistName")).toString();
         const QString candAlbum = obj.value(QStringLiteral("albumName")).toString();
         const QString candTitleKey = normalizeComparisonKey(normalizeTrackTitle(candTitle));
-        const QString candArtistKey = normalizeComparisonKey(normalizeArtistName(candArtist));
-        const QString candRawArtistKey = normalizeComparisonKey(candArtist);
 
         int score = 0;
         bool titleMatched = false;
@@ -327,17 +478,19 @@ QList<LyricsCandidate> LyricsParser::rankLrcLibResults(const QJsonArray &candida
             }
         }
 
-        if (!targetArtistKey.isEmpty() && (!candArtistKey.isEmpty() || !candRawArtistKey.isEmpty())) {
-            if (candArtistKey == targetArtistKey || candRawArtistKey == targetArtistKey) {
-                score += 180;
-                artistMatched = true;
-            } else if (candRawArtistKey.contains(targetArtistKey) || targetArtistKey.contains(candArtistKey)) {
-                score += 110;
-                artistMatched = true;
+        if (!targetArtistKey.isEmpty()) {
+            const ArtistMatchResult match = artistMatchesMetadata(targetArtist, candArtist, candTitle, candAlbum);
+            artistMatched = match.matched;
+            if (match.matched) {
+                score += match.exactOrDirect ? 180 : 60;
             } else {
-                score -= 220;
+                score -= 1050;
+                const QString lyricsSample = (syncedText.isEmpty() ? plainText : syncedText).left(600);
+                if (hasScriptOrLanguageMismatch(targetTitle, targetArtist, candTitle, candArtist, lyricsSample)) {
+                    score -= 300;
+                }
             }
-        } else if (targetArtistKey.isEmpty()) {
+        } else {
             artistMatched = true;
         }
 
@@ -425,6 +578,7 @@ QList<LyricsCandidate> LyricsParser::rankLrcLibResults(const QJsonArray &candida
         cand.albumName = candAlbum.trimmed();
         cand.durationSeconds = (candDur > 0.0) ? qRound(candDur) : 0;
         cand.synced = parsed.synced;
+        cand.artistMatched = artistMatched;
         cand.source = parsed.source;
         cand.score = score;
         cand.data = std::move(parsed);
@@ -451,10 +605,12 @@ LyricsData LyricsParser::selectBestLrcLibResult(const QJsonArray &candidates,
 {
     const QList<LyricsCandidate> ranked = rankLrcLibResults(
         candidates, targetTitle, targetArtist, targetDurationSeconds);
-    if (ranked.isEmpty() || ranked.first().score <= 0) {
-        return LyricsData{};
+    for (const auto &cand : ranked) {
+        if (cand.artistMatched && cand.score > 0) {
+            return cand.data;
+        }
     }
-    return ranked.first().data;
+    return LyricsData{};
 }
 
 } // namespace KytMusic

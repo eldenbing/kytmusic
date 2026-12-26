@@ -196,6 +196,73 @@ private slots:
         QVERIFY(best.synced);
         QCOMPARE(best.lines.size(), 8);
     }
+
+    void testWrongArtistSyncedSpanishNeverAutoWins()
+    {
+        const QJsonArray wrongOnlyCandidates{
+            QJsonObject{
+                {QStringLiteral("id"), 201},
+                {QStringLiteral("trackName"), QStringLiteral("Stay")},
+                {QStringLiteral("artistName"), QStringLiteral("Otro Artista")},
+                {QStringLiteral("albumName"), QStringLiteral("Álbum Latino")},
+                {QStringLiteral("duration"), 141},
+                {QStringLiteral("syncedLyrics"),
+                 QStringLiteral("[00:05.00]¿Dónde estás ahora?\n[00:15.00]No sé qué pasó contigo\n"
+                                "[00:30.00]¡Quédate conmigo esta noche!\n[00:50.00]Corazón perdido en la ciudad\n"
+                                "[01:15.00]No puedo olvidarte jamás\n[01:45.00]Vuelve pronto a mí")},
+            },
+        };
+
+        const QList<LyricsCandidate> rankedWrong = LyricsParser::rankLrcLibResults(
+            wrongOnlyCandidates, QStringLiteral("Stay"), QStringLiteral("The Kid LAROI"), 141);
+        QCOMPARE(rankedWrong.size(), 1);
+        QVERIFY(!rankedWrong.first().artistMatched);
+        QVERIFY(rankedWrong.first().score < 0);
+
+        const LyricsData autoWrong = LyricsParser::selectBestLrcLibResult(
+            wrongOnlyCandidates, QStringLiteral("Stay"), QStringLiteral("The Kid LAROI"), 141);
+        QVERIFY(autoWrong.lines.isEmpty());
+
+        const QJsonArray mixedCandidates{
+            wrongOnlyCandidates.first(),
+            QJsonObject{
+                {QStringLiteral("id"), 202},
+                {QStringLiteral("trackName"), QStringLiteral("Stay")},
+                {QStringLiteral("artistName"), QStringLiteral("The Kid LAROI")},
+                {QStringLiteral("duration"), 141},
+                {QStringLiteral("plainLyrics"),
+                 QStringLiteral("I do the same thing I told you that I never would\n"
+                                "I told you I'd change even when I knew I never could")},
+            },
+        };
+
+        const LyricsData autoMixed = LyricsParser::selectBestLrcLibResult(
+            mixedCandidates, QStringLiteral("Stay"), QStringLiteral("The Kid LAROI"), 141);
+        QVERIFY(!autoMixed.lines.isEmpty());
+        QVERIFY(!autoMixed.synced);
+        QVERIFY(autoMixed.lines.first().text.contains(QStringLiteral("I do the same thing")));
+
+        const QJsonArray featuredCandidates{
+            QJsonObject{
+                {QStringLiteral("id"), 203},
+                {QStringLiteral("trackName"), QStringLiteral("Stay (feat. Justin Bieber)")},
+                {QStringLiteral("artistName"), QStringLiteral("The Kid LAROI")},
+                {QStringLiteral("duration"), 141},
+                {QStringLiteral("syncedLyrics"),
+                 QStringLiteral("[00:05.00]Line 1\n[00:20.00]Line 2\n[00:40.00]Line 3\n"
+                                "[01:05.00]Line 4\n[01:30.00]Line 5\n[01:55.00]Line 6")},
+            },
+        };
+
+        const QList<LyricsCandidate> rankedFeat = LyricsParser::rankLrcLibResults(
+            featuredCandidates, QStringLiteral("Stay"), QStringLiteral("Justin Bieber"), 141);
+        QCOMPARE(rankedFeat.size(), 1);
+        QVERIFY(rankedFeat.first().artistMatched);
+        QVERIFY(rankedFeat.first().score > 0);
+        const LyricsData autoFeat = LyricsParser::selectBestLrcLibResult(
+            featuredCandidates, QStringLiteral("Stay"), QStringLiteral("Justin Bieber"), 141);
+        QVERIFY(autoFeat.synced);
+    }
 };
 
 QTEST_MAIN(TestLyricsParser)

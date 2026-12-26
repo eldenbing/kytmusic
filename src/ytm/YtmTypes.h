@@ -198,6 +198,7 @@ struct LyricsCandidate {
     QString albumName;
     int durationSeconds = 0;
     bool synced = false;
+    bool artistMatched = true;
     QString source;
     int score = 0;
     LyricsData data;

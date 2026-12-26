@@ -32,6 +32,7 @@ struct LrcLibLookupState {
     QString rawArtist;
     QString cleanTitle;
     QString cleanArtist;
+    QString rankArtist;
     QString cleanAlbum;
     QUrl exactUrl;
     bool searchAlreadyBroadQ = false;
@@ -64,25 +65,36 @@ void finishLrcLibLookup(const std::shared_ptr<LrcLibLookupState> &state)
     }
 
     const QList<LyricsCandidate> ranked = LyricsParser::rankLrcLibResults(
-        state->collectedObjects, state->cleanTitle, state->cleanArtist, state->track.durationSeconds);
+        state->collectedObjects, state->cleanTitle, state->rankArtist, state->track.durationSeconds);
 
     LyricsLookupResult result;
-    const bool hasStrongMatch = !ranked.isEmpty() && ranked.first().score > 0;
-    const bool hasGoodSynced = hasStrongMatch && ranked.first().synced;
+    const LyricsCandidate *bestAuto = nullptr;
+    for (const auto &c : ranked) {
+        if (c.artistMatched && c.score > 0) {
+            bestAuto = &c;
+            break;
+        }
+    }
+    const bool hasStrongMatch = (bestAuto != nullptr);
+    const bool hasGoodSynced = hasStrongMatch && bestAuto->synced;
 
     QList<LyricsCandidate> candidates;
     for (const auto &c : ranked) {
-        if (c.score > -200) {
+        if (state->collectAll) {
+            if (candidates.size() < 15) {
+                candidates.append(c);
+            }
+        } else if ((c.artistMatched && c.score > -200) || (!c.artistMatched && c.score > -450)) {
             candidates.append(c);
         }
     }
 
     if (hasGoodSynced) {
-        result.selected = ranked.first().data;
+        result.selected = bestAuto->data;
     } else if (!state->fallbackLyrics.lines.isEmpty()) {
         result.selected = state->fallbackLyrics;
     } else if (hasStrongMatch) {
-        result.selected = ranked.first().data;
+        result.selected = bestAuto->data;
     }
 
     if (!state->fallbackLyrics.lines.isEmpty()) {
@@ -629,6 +641,7 @@ void InnertubeClient::fetchLrcLib(const TrackItem &track,
     state->rawArtist = rawArtist;
     state->cleanTitle = LyricsParser::normalizeTrackTitle(rawTitle);
     state->cleanArtist = LyricsParser::normalizeArtistName(rawArtist);
+    state->rankArtist = (track.artists.size() > 1) ? track.artistDisplay() : state->cleanArtist;
     state->cleanAlbum = LyricsParser::normalizeTrackTitle(track.album.title);
     state->searchAlreadyBroadQ = state->cleanArtist.isEmpty() && state->cleanAlbum.isEmpty();
 
@@ -692,12 +705,12 @@ void InnertubeClient::fetchLrcLib(const TrackItem &track,
                 }
 
                 const QList<LyricsCandidate> ranked = LyricsParser::rankLrcLibResults(
-                    state->collectedObjects, state->cleanTitle, state->cleanArtist, state->track.durationSeconds);
+                    state->collectedObjects, state->cleanTitle, state->rankArtist, state->track.durationSeconds);
 
                 if (step <= 2) {
                     // Only stop early on exact /api/get when score confirms full synced match and caller didn't request alternatives.
                     if (!state->collectAll && !ranked.isEmpty()
-                        && ranked.first().synced && ranked.first().score >= 720) {
+                        && ranked.first().artistMatched && ranked.first().synced && ranked.first().score >= 720) {
                         finishLrcLibLookup(state);
                         return;
                     }
@@ -706,7 +719,8 @@ void InnertubeClient::fetchLrcLib(const TrackItem &track,
                         finishLrcLibLookup(state);
                         return;
                     }
-                    if (!ranked.isEmpty() && ranked.first().synced && ranked.first().score > 0) {
+                    if (!ranked.isEmpty() && ranked.first().artistMatched
+                        && ranked.first().synced && ranked.first().score > 0) {
                         finishLrcLibLookup(state);
                         return;
                     }

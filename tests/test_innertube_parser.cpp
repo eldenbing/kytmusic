@@ -2016,6 +2016,153 @@ private slots:
         QCOMPARE(history.tracks.size(), 1);
         QCOMPARE(history.tracks.first().videoId, QStringLiteral("hist_track_1"));
     }
+
+    void testLikedVideosSkipsSuggestionShelves()
+    {
+        const QByteArray likedBrowseRaw = R"json({
+          "contents": {
+            "singleColumnBrowseResultsRenderer": {
+              "tabs": [{
+                "tabRenderer": {
+                  "selected": true,
+                  "content": {
+                    "sectionListRenderer": {
+                      "contents": [
+                        {
+                          "musicShelfRenderer": {
+                            "contents": [{
+                              "musicResponsiveListItemRenderer": {
+                                "playlistItemData": { "videoId": "liked_primary_1" },
+                                "flexColumns": [
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Primary Track" }] } } },
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Artist One" }] } } }
+                                ]
+                              }
+                            }]
+                          }
+                        },
+                        {
+                          "musicShelfRenderer": {
+                            "title": { "runs": [{ "text": "Suggestions" }] },
+                            "continuations": [
+                              { "nextContinuationData": { "continuation": "SUGGESTIONS_CONT" } }
+                            ],
+                            "contents": [{
+                              "musicResponsiveListItemRenderer": {
+                                "playlistItemData": { "videoId": "pop_suggestion_1" },
+                                "flexColumns": [
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Random Pop Song" }] } } },
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Pop Star" }] } } }
+                                ]
+                              }
+                            }]
+                          }
+                        },
+                        {
+                          "musicShelfRenderer": {
+                            "title": { "runs": [{ "text": "Recommended for you" }] },
+                            "contents": [{
+                              "musicResponsiveListItemRenderer": {
+                                "playlistItemData": { "videoId": "rec_suggestion_2" },
+                                "flexColumns": [
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Another Suggested Song" }] } } },
+                                  { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Other Artist" }] } } }
+                                ]
+                              }
+                            }]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }]
+            }
+          }
+        })json";
+
+        const BrowseDetailData likedBrowse = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(likedBrowseRaw).object(), QStringLiteral("FEmusic_liked_videos"));
+        QCOMPARE(likedBrowse.tracks.size(), 1);
+        QCOMPARE(likedBrowse.tracks.first().videoId, QStringLiteral("liked_primary_1"));
+        QCOMPARE(likedBrowse.continuation, QString());
+        QVERIFY(likedBrowse.shelves.isEmpty());
+
+        const QByteArray likedContRaw = R"json({
+          "continuationContents": {
+            "musicShelfContinuation": {
+              "continuations": [
+                { "nextContinuationData": { "continuation": "BAD_SHELF_CONT" } }
+              ],
+              "contents": [{
+                "musicResponsiveListItemRenderer": {
+                  "playlistItemData": { "videoId": "bad_cont_suggestion" },
+                  "flexColumns": [
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Injected Song" }] } } },
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Unknown" }] } } }
+                  ]
+                }
+              }]
+            }
+          }
+        })json";
+
+        const BrowseDetailData likedCont = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(likedContRaw).object(), QStringLiteral("FEmusic_liked_videos"));
+        QVERIFY(likedCont.tracks.isEmpty());
+        QCOMPARE(likedCont.continuation, QString());
+
+        const QByteArray playlistRaw = R"json({
+          "contents": {
+            "twoColumnBrowseResultsRenderer": {
+              "secondaryContents": {
+                "sectionListRenderer": {
+                  "contents": [
+                    {
+                      "musicPlaylistShelfRenderer": {
+                        "playlistId": "PL123",
+                        "contents": [{
+                          "musicResponsiveListItemRenderer": {
+                            "playlistItemData": { "videoId": "pl_real_1" },
+                            "flexColumns": [
+                              { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Real Playlist Track" }] } } },
+                              { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Playlist Artist" }] } } }
+                            ]
+                          }
+                        }]
+                      }
+                    },
+                    {
+                      "musicShelfRenderer": {
+                        "title": { "runs": [{ "text": "Suggestions" }] },
+                        "continuations": [
+                          { "nextContinuationData": { "continuation": "PL_SUG_CONT" } }
+                        ],
+                        "contents": [{
+                          "musicResponsiveListItemRenderer": {
+                            "playlistItemData": { "videoId": "pl_sug_1" },
+                            "flexColumns": [
+                              { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Suggested Track" }] } } },
+                              { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Suggested Artist" }] } } }
+                            ]
+                          }
+                        }]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        })json";
+
+        const BrowseDetailData plDetail = InnertubeParser::parseBrowseDetail(
+            QJsonDocument::fromJson(playlistRaw).object(), QStringLiteral("VLPL123"));
+        QCOMPARE(plDetail.tracks.size(), 1);
+        QCOMPARE(plDetail.tracks.first().videoId, QStringLiteral("pl_real_1"));
+        QCOMPARE(plDetail.continuation, QString());
+        QVERIFY(plDetail.shelves.isEmpty());
+    }
 };
 
 QTEST_MAIN(TestInnertubeParser)
